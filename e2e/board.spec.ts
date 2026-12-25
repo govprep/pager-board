@@ -32,7 +32,8 @@ test.describe("board", () => {
   test("a page arrives over the live socket, without waiting for the poll", async ({ page }) => {
     await signIn(page);
     await expect(openJob(page, "26-900001")).toBeVisible();
-    await expect(page.getByText("LIVE", { exact: true })).toBeVisible();
+    // By title: the word itself is hidden at phone widths.
+    await expect(page.getByTitle(/^Connected/)).toBeVisible();
     await db.page(row("26-900003", "STHALL1", { received_at: new Date().toISOString() }));
     // The fallback poll is every 30 seconds, so arriving inside 5 is the socket.
     await expect(openJob(page, "26-900003")).toBeVisible({ timeout: 5_000 });
