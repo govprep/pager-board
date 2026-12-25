@@ -2,7 +2,7 @@
 
 The board is members-only. Each person gets a short **access code** (and a link
 that carries it). Entering the code enrols a device, which then never asks again
-(its credential lives in that browser). One code covers up to **3 devices** so a
+(its credential lives in a cookie in that browser). One code covers up to **3 devices** so a
 person can enrol their Safari tab, their installed home-screen PWA, and a spare.
 
 ## Why a code, not just a link
@@ -18,17 +18,54 @@ phone is: **add to home screen first, then open the app and type the code.** The
 - `members` = one row per person: a short `code`, a `max_devices` cap (default 3),
   and `revoked_at`. Revoke the member to boot all their devices at once.
 - `member_devices` = one row per enrolled device. Entering the code at
-  `POST /api/enroll` mints that device its own `device_token` (up to the cap),
-  stored in the browser.
-- The browser exchanges `device_token` at `POST /api/session` for a short-lived
-  (1h) JWT signed with the Supabase legacy JWT secret. That JWT gates
+  `POST /api/enroll` mints that device its own random token (up to the cap). The
+  browser holds it in the `bh_device` cookie; the database holds only its
+  SHA-256 (`token_hash`).
+- `POST /api/session` exchanges the cookie for a short-lived (1h) JWT signed with
+  the Supabase legacy JWT secret, held in memory. That JWT gates
   `GET /api/incidents` and Supabase Realtime, so the `incidents` table stays
-  locked to anon while enrolled devices stream live.
-- `/api/enroll` only accepts the code/link; `/api/session` only accepts a
-  `device_token` — a leaked code can't be replayed into a session.
+  locked to anon while enrolled devices stream live. Every API call also checks
+  that the device and its member haven't been turned off.
+- `/api/enroll` only accepts the code/link; `/api/session` only accepts a device
+  token — a leaked code can't be replayed into a session.
 
-Enrolment is per-origin (localStorage). Always use the canonical domain
+The cookie is per-origin. Always use the canonical domain
 `https://belter.cmssweb.com.au`.
+
+### The cookie, and devices enrolled before it
+
+`bh_device` is HttpOnly (page scripts can't read it), Secure (except on
+`http://localhost`), SameSite=Strict, and lasts 400 days from its last renewal,
+which happens about daily while the device is in use.
+
+Older devices keep their token in localStorage (`belterhub.invite`). The next time
+one opens the board it is moved over without anyone noticing: the server sets the
+cookie, the browser asks for a second session using *only* the cookie, and the
+stored copy is deleted only once that works. A browser that refuses cookies fails
+the second step every time and goes on using its stored copy. Being offline, a
+server error, or access being turned off never deletes anything.
+
+- A tab still running the previous version shows the code screen when another tab
+  finishes the move. Reload it; don't re-enter the code.
+- `device_token` (plaintext) stays in the table for now, so the previous version
+  still works for devices *it* enrolled. Devices enrolled by this version have
+  none, and would need their code again if the site were rolled back.
+
+### Limits on trying codes
+
+Per 10 minutes: 30 attempts per address (an IPv6 /64 counts as one) and 300 in
+total, then a 429 asking the person to wait. Addresses come from Vercel's own
+header, never `x-forwarded-for`, and are stored only as a keyed hash. Off Vercel
+no header can be trusted, so only the total applies. If the limiter can't answer,
+enrolment is refused (503): it shares a database with enrolment, so letting people
+through would help almost nobody except someone guessing codes. Devices already
+enrolled never touch the limiter.
+
+### Signing out
+
+"Sign out" asks first, turns off that device's alerts, revokes the device (freeing
+its place on the code) and clears the cookie. Getting back in needs the code. If
+the server can't be reached it says so and the device stays signed in.
 
 ## One-time setup
 
@@ -71,10 +108,67 @@ Enrolment is per-origin (localStorage). Always use the canonical domain
    ```
 
    Apply this **before** the deploy that reads `member_devices`, or enrolled
-   devices are locked out until it runs.
+   devices are locked out until it runs. The same goes for
+   `supabase/migrations/202612250001_overhaul.sql`, which adds the token hash,
+   the admin flag and the rate limiter.
 
 3. **BOARD_URL** — canonical host in `.env.local`; drives link host + push
    click-throughs. **Restart the feeder** after changing it.
+
+4. **INGEST_API_KEY** (optional) — once set, it is the only key
+   `POST /api/incidents` accepts, so whatever sends pages needn't hold the service
+   role key. Unset, the service role key works as before. Wiping the board
+   (`DELETE`) always needs the service role key.
+
+## Managing access from the app (`/admin`)
+
+An admin device can add people and share their code, rename them, change their
+device limit, issue a new code, turn access off and on, delete someone, and sign
+out a single device. An admin can't delete or turn off themselves, or sign out the
+device they're using, from there.
+
+- **New code** ends the old code *and* the old link. Devices already signed in
+  stay signed in.
+- **Turn access off** is reversible: turned back on, their devices work again with
+  no code. **Delete** isn't.
+
+### Making a device an admin
+
+Admin belongs to a *device*, not a person, and is only ever set by hand in the
+Supabase SQL editor. Nothing in the app or its API can grant it.
+
+1. Find the device. Open the board on it first, so it's at the top:
+
+   ```sql
+   select d.id, m.label, d.user_agent, d.claimed_at, d.last_seen_at, d.is_admin
+   from public.member_devices d
+   join public.members m on m.id = d.member_id
+   where d.revoked_at is null and m.revoked_at is null
+     and m.label ilike '%jane%'          -- drop this line to list everyone
+   order by d.last_seen_at desc nulls last;
+   ```
+
+2. Set the flag, using the `id` from step 1:
+
+   ```sql
+   update public.member_devices set is_admin = true where id = 'PASTE-DEVICE-ID';
+   ```
+
+3. Reload the app on that device and open `/admin`.
+
+To take it away, the same with `is_admin = false`. The server checks the database
+on every admin request, so that applies immediately. To see every admin device:
+
+```sql
+select d.id, m.label, d.user_agent, d.last_seen_at, d.revoked_at
+from public.member_devices d join public.members m on m.id = d.member_id
+where d.is_admin;
+```
+
+**Re-enrolling creates a new device row, which is not an admin.** After signing out
+and entering the code again, clearing the browser's data, or moving to a new phone,
+set the flag again on the new row. A phone's browser and its home-screen app are
+two devices, too: flag the one you use.
 
 ## Managing access (admin CLI)
 
@@ -88,8 +182,8 @@ npm run access restore <id|label>  # turn it back on
 - `new` prints a `CODE` and `https://belter.cmssweb.com.au/?code=CODE`. Send
   either. Tell phone users to add to home screen first, then type the code.
 - `list` shows `devices 1/3` usage per member.
-- Revoking sets `revoked_at`; every device's next `/api/session` refresh is
-  refused within ~1h.
+- Revoking sets `revoked_at`; API calls are refused at once, and an open board
+  drops to the code screen at its next session refresh.
 
 ## Smoke test
 
@@ -100,6 +194,11 @@ npm run access restore <id|label>  # turn it back on
 
 ## Troubleshooting
 
+- **"This browser is blocking cookies"** — allow cookies for the site, then enter
+  the code again. It is normally caught before a device is used up; if not, sign
+  the unused device out from `/admin`.
+- **"Too many codes tried"** — wait 10 minutes. To clear it now:
+  `delete from public.rate_limits where key like 'enrol:%';`
 - **"Could not find the 'code'/'member_devices' …"** — schema migration not
   applied (or PostgREST cache stale). Run the migration; add
   `notify pgrst, 'reload schema';` or wait ~30s.
@@ -113,10 +212,15 @@ npm run access restore <id|label>  # turn it back on
 | Path | Role |          
 |------|------|
 | `components/AccessGate.tsx` | gate: code-entry form, enrol, refresh session |
-| `app/api/enroll/route.ts` | code → device token (enforces the device cap) |
-| `app/api/session/route.ts` | device token → short-lived access JWT |
-| `app/api/incidents/route.ts` | GET members-only (verifies the access token); DELETE admin-only (service role key) |
+| `app/api/enroll/route.ts` | code → device cookie (rate limited; enforces the device cap) |
+| `app/api/session/route.ts` | device cookie → short-lived access JWT; DELETE signs out |
+| `app/api/admin/**` | people and devices; every route calls `requireAdmin` |
+| `app/admin/page.tsx`, `components/admin/` | the admin page |
+| `app/api/incidents/route.ts` | GET members-only (verifies the access token); POST ingest key; DELETE service role key |
 | `app/api/raw/route.ts` | the raw pager feed — members-only, same access token |
-| `lib/access.ts` | mint/verify access tokens (`jose`, `server-only`) |
+| `lib/access.ts` | mint/verify access tokens, `requireAdmin` (`jose`, `server-only`) |
+| `lib/access-session.ts`, `lib/access-limit.ts` | the device cookie and token lookup; the enrolment limit |
+| `lib/access-client.ts`, `lib/session-client.ts` | the browser's half: moving to the cookie, sign-out, `useSessionInfo` |
+| `lib/access-code.ts` | code format, shared by the API and the CLI |
 | `scripts/access.ts` | the `npm run access` admin CLI |
 | `supabase/schema.sql` | `members` + `member_devices` + `authenticated`-only RLS |

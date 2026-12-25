@@ -13,8 +13,8 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
 import { createServerClient } from "../lib/supabase-server";
+import { generateCode, inviteLink } from "../lib/access-code";
 
 function loadEnvLocal() {
   const envPath = join(import.meta.dirname ?? __dirname, "..", ".env.local");
@@ -44,19 +44,6 @@ if (!url || !key) {
 const boardUrl = (process.env.BOARD_URL || "http://localhost:3000").replace(/\/$/, "");
 const db = createServerClient(url, key);
 
-// Short, unambiguous code — no 0/O/1/I to misread when typing on a phone.
-function genCode(): string {
-  const alpha = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const bytes = randomBytes(8);
-  let s = "";
-  for (let i = 0; i < 8; i++) s += alpha[bytes[i] % alpha.length];
-  return s;
-}
-
-function inviteLink(code: string): string {
-  return `${boardUrl}/?code=${code}`;
-}
-
 // Find a member by exact id, else unique case-insensitive label match.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function findMember(needle: string): Promise<any | null> {
@@ -80,12 +67,12 @@ async function create(label: string) {
     console.error('Give the member a label:  npm run access new "Jane S"');
     process.exit(1);
   }
-  let code = genCode();
+  let code = generateCode();
   for (let i = 0; i < 5; i++) {
     const clash = await db.from("members").select("id").eq("code", code).maybeSingle();
     if (clash.error) throw new Error(clash.error.message);
     if (!clash.data) break;
-    code = genCode();
+    code = generateCode();
   }
   const { data, error } = await db
     .from("members")
@@ -95,7 +82,7 @@ async function create(label: string) {
   if (error) throw new Error(error.message);
   console.log(`Created ${data.label} (${data.id})`);
   console.log(`  Code: ${data.code}   (works on up to ${data.max_devices} devices)`);
-  console.log(`  Link: ${inviteLink(data.code)}`);
+  console.log(`  Link: ${inviteLink(boardUrl, data.code)}`);
   console.log(`On a phone: add to home screen first, then enter the code in the app.`);
 }
 
