@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { db, expect, openJob, row, signIn, test } from "./support/fixtures";
 
 test.describe("board", () => {
@@ -32,7 +33,7 @@ test.describe("board", () => {
   test("a page arrives over the live socket, without waiting for the poll", async ({ page }) => {
     await signIn(page);
     await expect(openJob(page, "26-900001")).toBeVisible();
-    // By title: the word itself is hidden at phone widths.
+    // By title: the word itself is clipped at phone widths.
     await expect(page.getByTitle(/^Connected/)).toBeVisible();
     await db.page(row("26-900003", "STHALL1", { received_at: new Date().toISOString() }));
     // The fallback poll is every 30 seconds, so arriving inside 5 is the socket.
@@ -46,5 +47,57 @@ test.describe("board", () => {
     await expect(openJob(page, "26-900001")).toBeHidden();
     await page.getByRole("button", { name: "Clear search" }).click();
     await expect(openJob(page, "26-900001")).toBeVisible();
+  });
+});
+
+test.describe("which jobs are shown", () => {
+  /** Areas as lib/push-client.ts remembers them on a device that has chosen some. */
+  const chooseAreas = (page: Page, prefs: object) => page.addInitScript((value) => {
+    localStorage.setItem("belterhub.alerts.prefs", JSON.stringify(value));
+  }, { alertAll: false, lgas: [], stations: [], fireDigest: false, ...prefs });
+  const view = (page: Page, name: string) => page.getByRole("group", { name: "View" }).getByRole("button", { name });
+
+  test("everything by default; My areas hides the rest, counts it, and is remembered", async ({ page }) => {
+    await chooseAreas(page, { lgas: ["YASS VALLEY"] });
+    await signIn(page);
+    await expect(openJob(page, "900002")).toBeVisible();
+    await view(page, "My areas").click();
+    await expect(openJob(page, "900002")).toBeHidden();
+    await expect(openJob(page, "26-900001")).toBeVisible();
+    await expect(page.getByText("1 more outside your areas in the last hour")).toBeVisible();
+
+    await page.reload();
+    await expect(view(page, "My areas")).toHaveAttribute("aria-pressed", "true");
+    await expect(openJob(page, "900002")).toBeHidden();
+    await page.getByRole("button", { name: "Show all" }).click();
+    await expect(openJob(page, "900002")).toBeVisible();
+  });
+
+  test("with no areas chosen, My areas says so and still shows every job", async ({ page }) => {
+    await signIn(page);
+    await view(page, "My areas").click();
+    await expect(page.getByText(/no areas chosen/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Choose areas" })).toBeVisible();
+    await expect(openJob(page, "26-900001")).toBeVisible();
+    await expect(openJob(page, "900002")).toBeVisible();
+  });
+
+  test("a filter says it is on, explains an empty board, and clears in one tap", async ({ page }) => {
+    await db.sql("update public.incidents set stopped_at = now()");
+    await signIn(page);
+    await expect(openJob(page, "26-900001")).toBeVisible();
+    await page.getByRole("button", { name: /^Filter/ }).click();
+    await page.getByRole("button", { name: "Hide stood down" }).click();
+    await expect(page.getByText("No jobs with these filters. 2 jobs hidden.")).toBeVisible();
+    await expect(page.getByText(/Filter on: stood-down jobs hidden/)).toBeVisible();
+    await page.getByRole("button", { name: "Clear filter" }).click();
+    await expect(openJob(page, "26-900001")).toBeVisible();
+  });
+
+  test("a new job is announced once, whichever view is on", async ({ page }) => {
+    await signIn(page);
+    await expect(page.getByTitle(/^Connected/)).toBeVisible();
+    await db.page(row("26-900003", "STHALL1", { received_at: new Date().toISOString() }));
+    await expect(page.getByRole("status").filter({ hasText: "New job: GRASS FIRE, 10 NORTH ST, SUTTON" })).toHaveCount(1);
   });
 });

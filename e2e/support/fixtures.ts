@@ -70,10 +70,23 @@ export async function signIn(page: Page, path = "/") {
   await expect(page.getByRole("textbox", { name: "Access code" })).toBeHidden();
 }
 
+/** Sign out, through the menu where the header is narrow enough to have one. */
+export async function signOut(page: Page) {
+  const menu = page.getByRole("button", { name: "Menu" });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("textbox", { name: "Access code" })).toBeVisible();
+}
+
 export const openJob = (page: Page, incidentNo: string) =>
   page.getByRole("button", { name: `Open incident ${incidentNo}` });
 
 export const test = base.extend<{ database: void; csp: string[]; outside: void }>({
+  // The app installs its worker everywhere. Requests that pass through one can
+  // slip past the routes below, so only the specs about it let it in.
+  serviceWorkers: "block",
+
   database: [async ({}, use) => { await seed(); await use(); }, { auto: true }],
 
   // Every test doubles as a CSP check: a policy that is one host short shows up

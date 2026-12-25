@@ -3,7 +3,7 @@
 // merged: change `test(` to `test(` then, and fix whichever side is wrong.
 
 import type { Page } from "@playwright/test";
-import { db, expect, openJob, row, signIn, test } from "./support/fixtures";
+import { db, expect, openJob, row, signIn, signOut, test } from "./support/fixtures";
 
 /** An hour-old job behind enough newer ones that the first page can't hold it. */
 async function buryJob(incidentNo: string, units: string[]) {
@@ -64,10 +64,7 @@ test.describe("contract: session (access)", () => {
   test("signing out revokes the device, frees its slot and survives a reload", async ({ page, context }) => {
     await signIn(page);
     await expect(openJob(page, "26-900001")).toBeVisible();
-    // Wherever the redesign puts it, and whether or not it asks to confirm.
-    page.on("dialog", (dialog) => void dialog.accept());
-    await page.getByRole("button", { name: /sign out/i }).click();
-    await expect(page.getByRole("textbox", { name: "Access code" })).toBeVisible();
+    await signOut(page);
     expect((await context.cookies()).some(({ name }) => name === "bh_device")).toBe(false);
     const [{ n }] = await db.sql<{ n: number }>("select count(*)::int as n from public.member_devices where revoked_at is null");
     expect(n).toBe(0);
@@ -106,6 +103,8 @@ test.describe("contract: admin (access)", () => {
 });
 
 test.describe("contract: test alert (client)", () => {
+  test.use({ serviceWorkers: "allow" });
+
   // Headless Chromium has no push service, so the subscription is made up. The
   // keys only have to be the right shape; nothing is ever sent to them.
   test.beforeEach(async ({ context }) => {
