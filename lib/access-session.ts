@@ -112,6 +112,26 @@ export async function findDevice(token: string): Promise<Device | null> {
 }
 
 /**
+ * Whether the request's cookie is a working device that `code` was given to:
+ * someone entering their code again on a device that is already in. Only the
+ * caller's own member is ever compared, so it says nothing about any other code.
+ */
+export async function alreadyEnrolledWith(req: Request, code: string): Promise<boolean> {
+  const token = cookieToken(req);
+  const device = token ? await findDevice(token) : null;
+  if (!device?.active) return false;
+  const { data, error } = await supabase.from("member_devices")
+    .select("member:members(code, invite_token)").eq("id", device.id).maybeSingle();
+  if (error) throw new Error(`Device lookup failed: ${error.code}`);
+  const found = data?.member as Codes | Codes[] | null | undefined;
+  const member = Array.isArray(found) ? found[0] : found;
+  // As enroll_device_v2 compares them: codes loosely, the long link token exactly.
+  const typed = code.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+  return !!member && ((!!typed && member.code?.toLowerCase() === typed) || member.invite_token === code);
+}
+type Codes = { code: string | null; invite_token: string | null };
+
+/**
  * Re-issue a working cookie about once a day, not on every call. Each re-issue
  * can cross on the wire with a sign-out and re-enrolment in another tab and put
  * the dead token back over the new one; daily makes that vanishingly rare while

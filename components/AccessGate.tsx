@@ -6,14 +6,19 @@ import Image from "next/image";
 import Link from "next/link";
 import logo from "@/public/logo.jpg";
 import { clearBrowserAuth, getBrowserClient } from "@/lib/supabase-browser";
-import { setAccessToken, setSessionInfo, useSessionInfo } from "@/lib/session-client";
+import { SESSION_MS, setAccessToken, setSessionInfo, setSessionRefresher, useSessionInfo } from "@/lib/session-client";
 import {
-  COOKIES_BLOCKED, enrol, finishUpgrade, openSessionChannel, signOutDevice, startSession,
+  COOKIES_BLOCKED, enrol, openSessionChannel, signOutDevice, startSession,
 } from "@/lib/access-client";
 import ConfirmDialog from "@/components/admin/ConfirmDialog";
 
 const REFRESH_MS = 45 * 60 * 1000;
 const RETRY_MS = 10 * 1000;
+// A phone often wakes a moment before its connection does. The board comes down
+// when the session can't be renewed, and an incident just opened from a
+// notification with it, so an expired session gets a few quick tries first.
+const WAKING_RETRY_MS = 2 * 1000;
+const WAKING_TRIES = 3;
 
 function LoadingScreen() {
   return <div className="auth-screen" role="status"><p className="auth-sub">Loading your board…</p></div>;
@@ -27,10 +32,9 @@ const AdminPanel = dynamic(() => import("@/components/admin/AdminPanel"), { load
 const LiveMap = dynamic(() => import("@/components/LiveMap"), { ssr: false, loading: LoadingScreen });
 type Phase = "checking" | "need-code" | "revoked" | "authed";
 
-/** Turn this device's alerts off, as far as that's possible from here. */
+/** Loaded on demand: the raw feed and the admin page have no use for it. */
 async function disableAlerts(): Promise<void> {
-  const push = (await import("@/lib/push-client")) as unknown as { disableAlerts?: () => Promise<void> };
-  await push.disableAlerts?.();
+  await (await import("@/lib/push-client")).disableAlerts();
 }
 
 function NotAdmin() {
@@ -91,9 +95,10 @@ export default function AccessGate({
 
   useEffect(() => {
     let cancelled = false;
-    let inFlight = false;
+    let running: Promise<void> | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let expiresAt = 0;
+    let failedSinceExpiry = 0;
     const controller = new AbortController();
 
     // Take the code out of the address bar before anything else can read it.
@@ -113,12 +118,17 @@ export default function AccessGate({
       void clearBrowserAuth().catch(() => console.error("Unable to clear Realtime authentication"));
     }
 
-    async function keepFresh() {
-      if (cancelled || inFlight) return;
+    /** Renew the session now. Callers during an attempt wait for that one. */
+    function keepFresh(): Promise<void> {
+      if (cancelled) return Promise.resolve();
+      return running ??= renew().finally(() => { running = null; });
+    }
+    async function renew() {
       clearTimeout(timer);
-      inFlight = true;
       let delay: number | null = RETRY_MS;
       try {
+        // Timed from the question: the phone may sleep before the answer is read.
+        let asked = Date.now();
         let session = await startSession(controller.signal);
         if (cancelled) return;
         // The link's code is only spent once the server says this browser has no
@@ -140,6 +150,7 @@ export default function AccessGate({
           }
           justEnrolled.current = true;
           channel.current?.announce("signed-in");
+          asked = Date.now();
           session = await startSession(controller.signal);
           if (cancelled) return;
         }
@@ -160,17 +171,20 @@ export default function AccessGate({
         await getBrowserClient().realtime.setAuth(session.accessToken);
         if (cancelled) return;
         accessRef.current = session.accessToken;
-        setAccessToken(session.accessToken);
-        setSessionInfo({ label: session.label, isAdmin: session.isAdmin });
         // Refresh at 45 minutes; stop rendering authenticated content on expiry.
-        expiresAt = Date.now() + 59 * 60 * 1000;
+        expiresAt = asked + SESSION_MS;
+        failedSinceExpiry = 0;
+        setAccessToken(session.accessToken, expiresAt);
+        setSessionInfo({ label: session.label, isAdmin: session.isAdmin });
         setError(null);
         setPhase("authed");
         delay = REFRESH_MS;
-        // In the background: until it succeeds, the stored token goes on working.
-        void finishUpgrade(session.storedToken);
       } catch {
         if (cancelled || Date.now() < expiresAt) return;
+        if (phaseRef.current === "authed" && ++failedSinceExpiry < WAKING_TRIES) {
+          delay = WAKING_RETRY_MS;
+          return;
+        }
         clearAccess();
         // Someone already at the code form keeps it, with whatever they've typed;
         // it's only the board that has to come down.
@@ -179,7 +193,6 @@ export default function AccessGate({
           setPhase("checking");
         }
       } finally {
-        inFlight = false;
         if (!cancelled && delay !== null) timer = setTimeout(() => void keepFresh(), delay);
       }
     }
@@ -190,11 +203,13 @@ export default function AccessGate({
     }
     document.addEventListener("visibilitychange", refreshOnReturn);
     window.addEventListener("online", refreshOnReturn);
+    setSessionRefresher(keepFresh);
     void keepFresh();
     return () => {
       cancelled = true;
       controller.abort();
       clearTimeout(timer);
+      setSessionRefresher(null);
       clearAccess();
       document.removeEventListener("visibilitychange", refreshOnReturn);
       window.removeEventListener("online", refreshOnReturn);
@@ -223,7 +238,7 @@ export default function AccessGate({
 
   async function signOut(): Promise<string | null> {
     if (!(await signOutDevice(disableAlerts))) {
-      return "Couldn't sign out, so this device is still signed in. Alerts may already be off. Check your connection and try again.";
+      return "Couldn't sign out, so this device is still signed in and its alerts haven't changed. Check your connection and try again.";
     }
     channel.current?.announce("signed-out");
     setConfirmingSignOut(false);
@@ -251,7 +266,7 @@ export default function AccessGate({
         <PagerBoard getToken={() => accessRef.current} onSignOut={() => setConfirmingSignOut(true)} />
         {confirmingSignOut && (
           <ConfirmDialog title="Sign out of this device?" confirmLabel="Sign out" busyLabel="Signing out…" danger
-            busyNote="Turning off alerts, then signing out. This can take a few seconds."
+            busyNote="Signing out, then turning off alerts. This can take a few seconds."
             onConfirm={signOut} onClose={() => setConfirmingSignOut(false)}>
             You&apos;ll need your access code to get back in, and alerts on this device will stop.
           </ConfirmDialog>
