@@ -1,8 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { listIncidents, addRawMessages, clearStore } from "@/lib/store";
+import { listIncidents, searchIncidents, incidentRows, addRawMessages, clearStore } from "@/lib/store";
 import { verifyAccessToken } from "@/lib/access";
-import { readPagination, validateLines } from "@/lib/query";
+import { isIncidentNumber, readPagination, validateLines } from "@/lib/query";
 
 export const dynamic = "force-dynamic";
 
@@ -43,19 +43,34 @@ function isAdmin(req: Request): boolean {
 //   limit     page size (default 200, capped at 500)
 //   before    received_at of the oldest row you have  ┐ keyset cursor for
 //   beforeId  id of that same row                      ┘ the next older page
-//   q         free-text search across the whole table, not just this page
+//   q         free-text search across the whole table, not just this page.
+//             `limit` then counts matching rows, and every other row of their
+//             jobs is returned as well; `capped` says older matches were cut.
+//
+// Or, on its own:
+//   incidentNo  every row of that one job. An empty list means there is no such
+//               job, which is an answer rather than an error.
 export async function GET(req: Request) {
   if (!(await isAuthed(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const params = new URL(req.url).searchParams;
+  // Checked for presence, not truthiness: a blank number must be refused, never
+  // fall through to a page of the whole board.
+  const incidentNo = params.get("incidentNo")?.trim();
+  if (incidentNo !== undefined && !isIncidentNumber(incidentNo)) {
+    return NextResponse.json({ error: "incidentNo must be an incident number" }, { status: 400 });
+  }
   let page: ReturnType<typeof readPagination>;
   try {
-    page = readPagination(new URL(req.url).searchParams, "beforeId");
+    page = readPagination(params, "beforeId");
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }
   try {
-    const incidents = await listIncidents(page.limit, page.before, page.key, page.q);
+    if (incidentNo) return NextResponse.json({ incidents: await incidentRows(incidentNo) });
+    if (page.q) return NextResponse.json(await searchIncidents(page.q, page.limit, page.before, page.key));
+    const incidents = await listIncidents(page.limit, page.before, page.key);
     return NextResponse.json({ incidents });
   } catch (error) {
     console.error("[incidents] list failed", error);

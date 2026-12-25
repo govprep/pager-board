@@ -8,6 +8,7 @@ import { attachFireWeather } from "./fbi";
 import { withInferredOrigin } from "./origin";
 import { toIncident } from "./incident-row";
 import { supabase } from "./supabase";
+import { mergeById } from "./entries";
 import { incidentFilter, keysetFilter } from "./query";
 import { isBlockedIncident } from "./blocked-incidents";
 
@@ -22,27 +23,20 @@ const LIST_COLUMNS =
   "id, incident_no, type, unit, location, coords, received_at, raw, stopped_at, " +
   "primary_fbi, secondary_fbi, fbi_station, fbi_distance_km, fbi_observed_at, fbi_observation";
 
-/**
- * A page of incidents, newest first. Pass the `(before, beforeId)` of the
- * oldest row you already have to fetch the next older page (keyset pagination:
- * fast at any depth, and no duplicate/skipped rows even on tied timestamps).
- *
- * `search` filters across the whole table rather than the page — the board's own
- * text filter can only see the rows it has loaded, which silently means "the
- * newest 200".
- */
-export async function listIncidents(
-  limit = 200,
-  before?: string,
-  beforeId?: string,
-  search?: string,
-): Promise<Incident[]> {
-  let q = supabase
-    .from("incidents")
-    .select(LIST_COLUMNS)
-    // The source record stays in pager_messages for auditability, but this
-    // decoder-corrupted page must not be visible if it predates the filter.
-    .neq("incident_no", "26-131793")
+// The source record stays in pager_messages for auditability, but a
+// decoder-corrupted page must not be visible if it predates the filter. Every
+// read of the board starts here, so none can forget it; toVisible() then applies
+// the full rule, which also catches a number stored with stray whitespace.
+function boardRows() {
+  return supabase.from("incidents").select(LIST_COLUMNS).neq("incident_no", "26-131793");
+}
+
+function toVisible(rows: unknown[] | null): Incident[] {
+  return (rows ?? []).map(toIncident).filter((incident) => !isBlockedIncident(incident.incidentNo));
+}
+
+async function newestRows(limit: number, before?: string, beforeId?: string, search?: string) {
+  let q = boardRows()
     .order("received_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(limit);
@@ -53,7 +47,82 @@ export async function listIncidents(
 
   const { data, error } = await q;
   if (error) throw new Error(error.message);
-  return (data ?? []).map(toIncident).filter((incident) => !isBlockedIncident(incident.incidentNo));
+  return data ?? [];
+}
+
+/**
+ * A page of incidents, newest first. Pass the `(before, beforeId)` of the
+ * oldest row you already have to fetch the next older page (keyset pagination:
+ * fast at any depth, and no duplicate/skipped rows even on tied timestamps).
+ */
+export async function listIncidents(
+  limit = 200,
+  before?: string,
+  beforeId?: string,
+): Promise<Incident[]> {
+  return toVisible(await newestRows(limit, before, beforeId));
+}
+
+// The API answers with at most this many rows however many were asked for, and
+// says nothing when it cuts a result short.
+const API_ROW_CEILING = 1000;
+// Incident numbers per sibling request: keeps the URL short, and at ~6 units to
+// a job leaves a batch well inside one response.
+const NUMBERS_PER_REQUEST = 100;
+// No job has thousands of units. Past this something is wrong with the data, and
+// failing is better than showing a job with units quietly missing.
+const MAX_SIBLING_PAGES = 10;
+
+/** Every row of the given incidents. Blank numbers are not incidents. */
+async function rowsOfIncidents(numbers: string[]): Promise<Incident[]> {
+  const wanted = [...new Set(numbers)].filter((no) => no.trim() && !isBlockedIncident(no));
+  const batches: string[][] = [];
+  for (let i = 0; i < wanted.length; i += NUMBERS_PER_REQUEST) {
+    batches.push(wanted.slice(i, i + NUMBERS_PER_REQUEST));
+  }
+  const found = await Promise.all(batches.map(async (batch) => {
+    const rows: unknown[] = [];
+    for (let page = 0; page < MAX_SIBLING_PAGES; page++) {
+      const from = page * API_ROW_CEILING;
+      const { data, error } = await boardRows()
+        .in("incident_no", batch)
+        .order("id")
+        .range(from, from + API_ROW_CEILING - 1);
+      if (error) throw new Error(error.message);
+      rows.push(...(data ?? []));
+      if ((data ?? []).length < API_ROW_CEILING) return toVisible(rows);
+    }
+    throw new Error("Too many rows for one batch of incidents");
+  }));
+  return found.flat();
+}
+
+/** Every row of one job, newest first. Empty when there is no such job. */
+export async function incidentRows(incidentNo: string): Promise<Incident[]> {
+  return mergeById(await rowsOfIncidents([incidentNo.trim()]));
+}
+
+/**
+ * Search the whole table, returning whole jobs. A row is one {incident, unit},
+ * so the rows that match "STSUTTO" are only Sutton's: returning just those would
+ * show each job as though nobody else had been sent to it.
+ *
+ * `limit` counts *matching rows*, newest first. Their siblings come on top, so
+ * the response can be longer than `limit`, and `capped` says outright whether
+ * older matches were left behind. Every job returned is complete, and none newer
+ * than the cut is missing.
+ */
+export async function searchIncidents(
+  search: string,
+  limit = 500,
+  before?: string,
+  beforeId?: string,
+): Promise<{ incidents: Incident[]; capped: boolean }> {
+  // One more than asked for is what tells "exactly the limit" from "more".
+  const rows = await newestRows(limit + 1, before, beforeId, search);
+  const matches = toVisible(rows.slice(0, limit));
+  const siblings = await rowsOfIncidents(matches.map((i) => i.incidentNo));
+  return { incidents: mergeById(matches, siblings), capped: rows.length > limit };
 }
 
 export async function getIncident(id: string): Promise<Incident | undefined> {
@@ -189,7 +258,7 @@ export interface RawFeedQuery {
  * A page of the raw feed, newest first. Same keyset scheme as listIncidents —
  * fast at any depth, no duplicates or skips on tied timestamps.
  *
- * Search runs server-side (unlike the board's client-side filter) because this
+ * Search runs server-side because this
  * table holds everything, so a useful search has to reach past the loaded page.
  */
 export async function listPagerMessages({
