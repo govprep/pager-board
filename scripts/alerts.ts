@@ -2,7 +2,7 @@
  * Inspect and tidy the phones enrolled for push alerts.
  *
  *   npm run alerts                    — list every subscription and its areas
- *   npm run alerts check <no|id>      — who would an incident have alerted?
+ *   npm run alerts check <no|id>      — who was told about an incident, and why not?
  *   npm run alerts forget <tail>      — drop a subscription (match its last chars)
  *
  * The list is the answer to "why did my phone buzz for that?": a device on
@@ -16,9 +16,8 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { filterLiteral } from "../lib/query";
 import { createServerClient } from "../lib/supabase-server";
-import { alertKeysFor, mergeAlertKeys, wantsIncident, type AlertPrefs } from "../lib/alert-prefs";
+import { describePrefs, explainJob, shortEndpoint } from "../feeder/push-report";
 
 function loadEnvLocal() {
   const envPath = join(import.meta.dirname ?? __dirname, "..", ".env.local");
@@ -47,39 +46,6 @@ if (!url || !key) {
 }
 const db = createServerClient(url, key);
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Row = any;
-
-function prefsOf(row: Row): AlertPrefs {
-  return {
-    alertAll: row.alert_all ?? true,
-    lgas: row.lgas ?? [],
-    stations: row.stations ?? [],
-    fireDigest: !!row.fire_digest,
-  };
-}
-
-// "…VwWNXxgiUM" — enough of the endpoint to tell devices apart, and the push
-// service it belongs to (apple / google / mozilla).
-function shortEndpoint(endpoint: string): string {
-  let host = "?";
-  try {
-    host = new URL(endpoint).host.replace(/^(web\.)?push\./, "").replace(/\..*$/, "");
-  } catch {
-    /* keep "?" */
-  }
-  return `${host.padEnd(8)} …${endpoint.slice(-10)}`;
-}
-
-function describe(row: Row): string {
-  const p = prefsOf(row);
-  if (p.alertAll) return row.prefs_set_at ? "everything (chosen)" : "everything (never chose)";
-  const bits: string[] = [];
-  if (p.lgas.length) bits.push(`${p.lgas.length} LGA(s): ${p.lgas.join(", ")}`);
-  if (p.stations.length) bits.push(`${p.stations.length} station(s): ${p.stations.join(", ")}`);
-  return bits.length ? bits.join(" · ") : "NOTHING — narrowed but no areas picked";
-}
-
 async function list() {
   const { data, error } = await db
     .from("push_subscriptions")
@@ -98,7 +64,9 @@ async function list() {
     const enrolled = String(row.created_at).slice(0, 10);
     const follows = followCount.get(row.endpoint) ?? 0;
     console.log(`  ${shortEndpoint(row.endpoint)}  enrolled ${enrolled}`);
-    console.log(`    gets: ${describe(row)}`);
+    console.log(`    gets: ${describePrefs(row)}`);
+    const { last_success_at: ok, last_failure_at: bad, last_error: why } = row;
+    if (ok || bad) console.log(`    last delivered: ${ok ?? "never"}` + (why ? `  ·  last failure ${bad}: ${why}` : ""));
     console.log(
       `    device id: ${row.device_key ? row.device_key.slice(0, 8) : "— (pre-dates device ids)"}` +
         (follows ? `  ·  following ${follows} incident(s)` : ""),
@@ -115,33 +83,10 @@ async function list() {
   }
 }
 
-// Replays the feeder's matching for one incident number, so you can see exactly
-// which devices it reached and why the others didn't.
+// What the delivery ledger recorded for one incident, device by device, and for
+// each device it doesn't mention, why (see feeder/push-report.ts).
 async function check(ref: string) {
-  const { data: pages, error } = await db
-    .from("incidents")
-    .select("*")
-    .or(`incident_no.eq.${filterLiteral(ref)},id.eq.${filterLiteral(ref)}`);
-  if (error) throw new Error(error.message);
-  if (!pages?.length) return console.log(`No incident matching "${ref}".`);
-
-  const location = pages.find((p) => p.location)?.location ?? "";
-  const keys = mergeAlertKeys(pages.map((p) => alertKeysFor(location, p.raw)));
-
-  console.log(`${ref} — ${pages.length} page(s)`);
-  console.log(`  location: ${location || "(none — FRNSW pages carry no address)"}`);
-  console.log(`  matches on: LGA ${keys.lgaKey || "—"} · stations ${keys.stationKeys.join(", ") || "—"}`);
-  if (!keys.lgaKey && !keys.stationKeys.length) {
-    console.log("  ⚠ nothing to match on: only devices set to everything can get this.");
-  }
-
-  const { data: subs, error: subsError } = await db.from("push_subscriptions").select("*");
-  console.log("");
-  if (subsError) throw new Error(subsError.message);
-  for (const row of subs ?? []) {
-    const hit = wantsIncident(prefsOf(row), keys);
-    console.log(`  ${hit ? "ALERTED" : "  —    "} ${shortEndpoint(row.endpoint)}  ${describe(row)}`);
-  }
+  for (const line of await explainJob(db, ref)) console.log(line);
 }
 
 async function forget(tail: string) {
