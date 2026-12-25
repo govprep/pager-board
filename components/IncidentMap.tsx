@@ -90,8 +90,11 @@ export default function IncidentMap({
       bearing: BEARING,
       attributionControl: true,
     });
-    m.on("error", () => setMapFailed(true));
-    m.on("load", () => setMapFailed(false));
+    // Mapbox reports every failed tile here too. Once a style has loaded there
+    // is a map with the pin on it, and one missing tile isn't worth covering it.
+    let styled = false;
+    m.on("error", () => { if (!styled) setMapFailed(true); });
+    m.on("style.load", () => { styled = true; setMapFailed(false); });
     m.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), "top-right");
     new mapboxgl.Marker({ color: "#e01b24" }).setLngLat([center.lng, center.lat]).addTo(m);
     setStyle("standard");

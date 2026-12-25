@@ -115,7 +115,12 @@ export function useMapbox({
     }
 
     mapRef.current = map;
-    map.on("error", () => setMapFailed(true));
+    // Mapbox reports every failed tile, glyph and sprite here, not just a map
+    // that can't start. With our layers on it the map is working and a missing
+    // tile is a gap that fills itself in; without them there is nothing to show.
+    map.on("error", () => {
+      if (mapRef.current === map && !map.getLayer(LYR.point)) setMapFailed(true);
+    });
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "bottom-right");
     map.on("load", () => {
       setMapFailed(false);
@@ -128,6 +133,7 @@ export function useMapbox({
     // A basemap switch throws the style away and everything in it; put it back.
     map.on("style.load", () => {
       layersReady.current = false;
+      setMapFailed(false);
       installLayers(map);
     });
 
