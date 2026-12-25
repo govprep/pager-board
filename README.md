@@ -51,6 +51,21 @@ curl -X POST http://localhost:3000/api/incidents \
 Accepts `{ "message": "..." }`, `{ "messages": ["...", "..."] }`, or a
 plain-text body with one line per row.
 
+## The console
+
+`/console` is a wall display for a station's TV: declared fire danger, total fire
+bans and RFS incidents by district, the fire weather outlook, and a rain, wind and
+lightning map. It takes the same invite as the board and turns its own pages. What
+it shows is kept in the address, so set it up once and bookmark it, e.g.
+`/console?area=greater-sydney&district=southern-highlands&seconds=20&auto=1`.
+
+It reads public RFS, BoM and Open-Meteo feeds through `/api/console/*`. The 7-day
+outlook and local FBI need BoM's login, so the feeder fetches those and publishes
+them to the private `fire-weather` bucket. Radar and lightning use Xweather
+(`XWEATHER_CLIENT_ID`, `XWEATHER_CLIENT_SECRET` in Vercel), which is metered: each
+request upstream is shared by every open screen. See
+`docs/superpowers/specs/2026-12-25-console-design.md`.
+
 ## Where the traffic comes from
 
 `npm run feeder` runs every source at once. They overlap heavily on purpose — a

@@ -48,6 +48,7 @@ import { PUBLIC_INSTANCES, pollPublicPagerMons } from "./sources/public-pagermon
 import { pollTelegram } from "./sources/telegram";
 import { createServerClient } from "../lib/supabase-server";
 import { startFireWeatherSnapshots } from "./fire-weather-snapshot";
+import { startFireOutlook } from "./fire-outlook";
 import { health, installShutdown, recordError } from "./health";
 import { CHECK_MS, makeOutageWatcher } from "./health-alerts";
 
@@ -77,6 +78,7 @@ import { CHECK_MS, makeOutageWatcher } from "./health-alerts";
   pollPublicPagerMons(post, run);
 
   startFireWeatherSnapshots(db);
+  startFireOutlook(db);
 
   const outages = makeOutageWatcher({ db, rows: health.rows, now: Date.now });
   setInterval(() => void outages.check(), CHECK_MS);

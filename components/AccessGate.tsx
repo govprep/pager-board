@@ -29,8 +29,9 @@ const PagerBoard = dynamic(() => import("@/components/PagerBoard"), { loading: L
 const RawFeed = dynamic(() => import("@/components/RawFeed"), { loading: LoadingScreen });
 const AdminPanel = dynamic(() => import("@/components/admin/AdminPanel"), { loading: LoadingScreen });
 // ssr: false, unlike the others — Mapbox GL reaches for `window` as it loads,
-// so the map may only ever be built in the browser.
+// so anything with a map in it may only ever be built in the browser.
 const LiveMap = dynamic(() => import("@/components/LiveMap"), { ssr: false, loading: LoadingScreen });
+const ConsoleView = dynamic(() => import("@/components/ConsoleView"), { ssr: false, loading: LoadingScreen });
 type Phase = "checking" | "need-code" | "revoked" | "authed";
 
 /** Loaded on demand: the raw feed and the admin page have no use for it. */
@@ -54,7 +55,7 @@ export default function AccessGate({
   view = "board",
   demo = false,
 }: {
-  view?: "board" | "raw" | "map" | "admin";
+  view?: "board" | "raw" | "map" | "console" | "admin";
   demo?: boolean;
 }) {
   const [phase, setPhaseState] = useState<Phase>("checking");
@@ -268,6 +269,7 @@ export default function AccessGate({
   if (phase === "authed") {
     if (view === "raw") return <RawFeed />;
     if (view === "map") return <LiveMap demo={demo} />;
+    if (view === "console") return <ConsoleView />;
     if (view === "admin") return isAdmin ? <AdminPanel /> : <NotAdmin />;
     return (
       <>

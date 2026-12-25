@@ -1,0 +1,233 @@
+/* ── console (/console) ──────────────────────────────────
+   Read from across a room, so on a wide screen everything fits the window and
+   the type grows with it. 700px and down it is an ordinary page that scrolls. */
+.console-app { --big: clamp(20px, 2.1vw, 44px); --mid: clamp(16px, 1.35vw, 28px); --small: clamp(13px, 0.95vw, 20px); font-size: var(--small); }
+.console-app h1 { font-size: var(--big); line-height: 1.1; }
+.console-app h2 { font-size: var(--mid); line-height: 1.2; }
+
+/* The national fire danger colours. They mean something, so they are the one
+   place this app doesn't use its own. */
+.fdr { background: #333; color: #fff; }
+.fdr-no-rating { background: #fff; color: #111; }
+.fdr-moderate { background: #1ba65d; color: #06170c; }
+.fdr-high { background: #ffe100; color: #161500; }
+.fdr-extreme { background: #ff8200; color: #211100; }
+.fdr-catastrophic { background: #c80016; color: #fff; }
+
+/* ── bar ─────────────────────────────────────────────── */
+.console-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; flex: none; padding: 8px 20px; }
+.console-bar nav,
+.console-pickers { display: flex; flex-wrap: wrap; gap: 8px; }
+.console-bar select {
+  height: 32px;
+  min-width: 0;
+  max-width: 220px;
+  padding: 0 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.console-progress { flex: none; height: 2px; background: var(--border); }
+.console-progress div { height: 100%; background: var(--text-2); transform-origin: left; }
+
+.urgent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-height: 44px;
+  padding: 6px 20px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-2);
+  font-size: var(--mid);
+  text-align: left;
+}
+.urgent span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.urgent.level-emergency { background: #7f1d1d; }
+.urgent.level-watch { background: #78350f; }
+
+/* ── shared pieces ───────────────────────────────────── */
+.console-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 20px max(12px, env(safe-area-inset-bottom, 0px)); }
+.console-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; flex: none; }
+.console-pages { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.console-empty { padding: 12px 0; color: var(--text-2); font-size: var(--mid); }
+.console-note { color: var(--text-3); font-size: 13px; }
+.feed-status { color: var(--text-2); }
+.feed-status.stale,
+.feed-status.unavailable { color: var(--live-down); font-weight: 600; }
+
+.alert-icon { flex: none; width: 2.2em; height: 2.2em; }
+.alert-icon.advice { color: #ffdf00; }
+.alert-icon.watch { color: #ff8700; }
+.alert-icon.emergency { color: #ff3b4b; }
+
+.ban { color: var(--text-2); }
+.ban.on { padding: 2px 8px; background: #c80016; border-radius: 3px; color: #fff; font-weight: 700; }
+
+.console-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 14px; background: var(--surface); border: 1px solid var(--border-2); border-radius: 8px; }
+.console-panel > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; color: var(--text-2); }
+.console-panel > header h2 { color: var(--text); }
+.console-panel > header .feed-status { margin-left: auto; }
+
+.rating-pair { display: grid; grid-template-columns: 3fr 2fr; gap: 6px; }
+.rating-pair > .fdr,
+.subarea > .fdr,
+.declared-row > .fdr,
+.local-fbi-row > .fdr { display: flex; flex-direction: column; min-width: 0; padding: 6px 10px; border-radius: 4px; }
+.rating-pair strong { font-size: var(--mid); line-height: 1.15; }
+.rating-pair > :first-child strong { font-size: var(--big); }
+
+/* Two rows fill the box; --row slides it along by whole ones. */
+.rolling { --gap: 6px; flex: 1; min-height: 0; overflow-y: auto; }
+.rolling-track { display: grid; grid-auto-rows: minmax(min-content, calc((100% - var(--gap)) / 2)); gap: var(--gap); height: 100%; }
+.rolling.auto { overflow: hidden; }
+.rolling.auto .rolling-track {
+  grid-auto-rows: calc((100% - var(--gap)) / 2);
+  transform: translateY(calc(var(--row) * -1 * (50% + var(--gap) / 2)));
+  transition: transform 1s linear;
+}
+.rolling.auto .rolling-track > * { overflow: hidden; }
+
+/* ── area ────────────────────────────────────────────── */
+.area-grid { flex: 1; min-height: 0; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); gap: 12px; }
+.district-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border-2); border-radius: 8px; }
+.district-card.level-advice { border-color: #ffdf00; }
+.district-card.level-watch { border-color: #ff8700; }
+.district-card.level-emergency { border-color: #ff3b4b; }
+.district-card h2 button { font-size: inherit; font-weight: inherit; text-align: left; }
+.district-card h2 button:hover { text-decoration: underline; }
+.district-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--text-2); }
+.card-incident { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.card-incident div { min-width: 0; }
+.card-incident span { display: block; color: var(--text-2); }
+.card-incident strong { display: block; overflow: hidden; font-size: var(--mid); text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── district ────────────────────────────────────────── */
+.district-screen { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
+.district-summary { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+.subarea { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding-top: 12px; border-top: 1px solid var(--border-2); }
+.subarea-name { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; color: var(--text-2); }
+.subarea-name strong { color: var(--text); font-size: var(--mid); }
+.district-incidents { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.incident-counts { display: flex; gap: 20px; list-style: none; font-size: var(--mid); font-weight: 700; }
+.incident-counts li { display: flex; align-items: center; gap: 6px; }
+.wall-incident { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border-2); border-radius: 8px; color: var(--text-2); }
+.wall-incident .alert-icon { width: 3.4em; height: 3.4em; }
+.wall-incident-main { flex: 1; min-width: 0; }
+.wall-incident h3 { color: var(--text); font-size: var(--big); line-height: 1.15; }
+.wall-incident-end { display: flex; flex-direction: column; flex: none; text-align: right; }
+.wall-incident-end strong { color: var(--text); font-size: var(--mid); }
+
+/* ── fire weather ────────────────────────────────────── */
+.fire-screen { flex: 1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.fire-screen .outlook { grid-area: 2 / 1 / 3 / -1; }
+.fire-screen .console-note { grid-column: 1 / -1; }
+.declared-row,
+.local-fbi-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.declared-row > .fdr,
+.local-fbi-row > .fdr { flex: 1; }
+.declared-row strong,
+.local-fbi-row strong { font-size: var(--big); line-height: 1.1; }
+.outlook-scroll { flex: 1; min-height: 0; overflow: auto; }
+.outlook table { width: 100%; height: 100%; border-collapse: separate; border-spacing: 4px; }
+.outlook th { padding: 4px 8px; color: var(--text-2); font-weight: 600; text-align: left; }
+.outlook tbody th { color: var(--text); font-size: var(--mid); }
+.outlook td { padding: 4px 8px; border-radius: 4px; text-align: center; }
+.outlook td strong { display: block; font-size: var(--big); line-height: 1.1; }
+
+/* ── weather ─────────────────────────────────────────── */
+.weather-keep { flex: 1; min-height: 0; display: flex; }
+.weather-keep[hidden] { display: none; }
+.weather-screen { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 3fr); gap: 12px; }
+.conditions { overflow-y: auto; }
+.metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.metric { display: flex; flex-direction: column; min-width: 0; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: 6px; color: var(--text-2); }
+.metric strong { color: var(--text); font-size: var(--big); line-height: 1.15; }
+.metric.warn { border-color: var(--live-down); }
+.metric.warn strong { color: var(--live-down); }
+.metric.wet { border-color: var(--focus); }
+.metric.wet strong { color: var(--focus); }
+
+/* The largest 2:1 box there is room for: the radar image is that shape. */
+.weather-map-fit { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; }
+.weather-map { position: relative; width: min(100cqw, 200cqh); aspect-ratio: 2; overflow: hidden; background: #0b0e14; border-radius: 6px; }
+/* Sized twice for the reason .map-canvas is, in app/styles/map.css. */
+.weather-base { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Mapbox's credits stay reachable through it. */
+.weather-over { position: absolute; inset: 0; pointer-events: none; }
+.weather-over img { position: absolute; opacity: 0.75; }
+.station-mark { position: absolute; padding-left: 9px; transform: translateY(-50%); font-size: 12px; font-weight: 700; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.station-mark::before { content: ""; position: absolute; left: -5px; top: calc(50% - 5px); width: 10px; height: 10px; background: var(--accent); border: 2px solid #000; border-radius: 50%; }
+.wind-puck {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  background: rgba(13, 13, 13, 0.9);
+  border: 2px solid var(--text);
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+}
+.wind-puck.old { border-style: dashed; border-color: var(--text-3); color: var(--text-2); }
+.wind-arrow { position: absolute; inset: -9px; }
+.wind-arrow svg { position: absolute; left: calc(50% - 7px); top: 0; width: 14px; height: 14px; stroke: #000; stroke-width: 2; }
+.strike { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; color: #ffae64; opacity: 0.7; filter: drop-shadow(0 0 2px #000); }
+.strike.fresh { color: #ffe55d; opacity: 1; }
+.map-key { display: flex; flex-wrap: wrap; gap: 4px 20px; color: var(--text-2); }
+.map-key > :first-child { min-width: 9em; color: var(--text); font-variant-numeric: tabular-nums; }
+.rain-key { display: inline-flex; align-items: center; }
+.rain-key i { width: 14px; height: 10px; background: #6de0f4; }
+.rain-key i:first-of-type { margin-left: 6px; }
+.rain-key i:last-of-type { margin-right: 6px; }
+.rain-key i:nth-of-type(2) { background: #3b85e9; }
+.rain-key i:nth-of-type(3) { background: #5cd870; }
+.rain-key i:nth-of-type(4) { background: #fade5d; }
+.rain-key i:nth-of-type(5) { background: #ff9747; }
+.rain-key i:nth-of-type(6) { background: #ef454b; }
+.rain-key i:nth-of-type(7) { background: #1e141c; outline: 1px solid var(--text-3); outline-offset: -1px; }
+.strike-key { color: #ffe55d; }
+
+@media (max-width: 1000px), (pointer: coarse) {
+  .console-bar select { height: 44px; font-size: 16px; }
+  .district-card h2 button { min-height: 44px; min-width: 44px; }
+}
+
+/* A phone either way up, or a window too short to fit it all: scroll instead. */
+@media (max-width: 700px), (max-height: 560px) {
+  .console-bar { padding: 8px 12px; }
+  .console-bar nav,
+  .console-pickers { width: 100%; }
+  .console-bar nav .chip { flex: 1 1 auto; }
+  .console-pickers select { flex: 1 1 0; }
+  .console-main { display: block; overflow-y: auto; padding: 12px; }
+  .console-main > * + * { margin-top: 12px; }
+  .area-grid,
+  .district-screen,
+  .fire-screen,
+  .weather-screen { display: flex; flex-direction: column; }
+  .rolling,
+  .rolling.auto { flex: none; overflow: visible; }
+  .rolling-track,
+  .rolling.auto .rolling-track { height: auto; grid-auto-rows: auto; transform: none; }
+  .card-incident strong { white-space: normal; }
+  .wall-incident { flex-wrap: wrap; }
+  .wall-incident-end { flex: 1 0 100%; flex-direction: row; justify-content: space-between; gap: 12px; }
+  .district-summary,
+  .conditions { overflow: visible; }
+  /* Eighteen stations won't fit across a phone: slide the map, and the week. */
+  .weather-map-fit { flex: none; container-type: normal; display: block; overflow-x: auto; }
+  .weather-map { width: 680px; }
+  .outlook-scroll { flex: none; overflow-x: auto; }
+  .outlook table { min-width: 720px; height: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rolling.auto .rolling-track { transition: none; }
+}
