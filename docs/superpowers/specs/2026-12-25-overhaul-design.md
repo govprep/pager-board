@@ -13,10 +13,10 @@ full page (same second) was then "already known" and went to followers only.
   changed? Put it in your report.
 - NEVER touch /root/pager-board (the live feeder runs from it), pm2, cron, the
   production database, or .env files. No push, no deploy, no real notifications.
-- 2 cores, ~1 GB free, no swap, live service on the box. Prefix every tsc, build,
-  test-suite, Playwright or npm command with `/root/pb-swarm/heavy` (one at a time
-  across all agents; it waits its turn). Run single test files while iterating;
-  run the full suite, typecheck and lint once before finishing.
+- This host runs PRODUCTION services (trunk-server + mongod, and the feeder). Every
+  node, tsc, test or npm command goes through `/root/pb-swarm/heavy`: one at a time,
+  550 MB hard cap, refuses to start when memory is short. Browsers and Next builds
+  are banned here. Never bypass it; report what you could not verify.
 - node_modules is hardlinked between worktrees: do NOT npm install or edit it
   (the platform agent has a real copy and is the exception).
 - Test first for behaviour. SQL runs for real via `test/pglite.ts`. The migration
