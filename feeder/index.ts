@@ -52,7 +52,7 @@ import { health, installShutdown, recordError } from "./health";
 import { CHECK_MS, makeOutageWatcher } from "./health-alerts";
 
 (async () => {
-  const { post } = makeWriter();
+  const { post, close } = makeWriter();
 
   // makeWriter has already refused to start without these.
   const db = createServerClient(
@@ -62,7 +62,7 @@ import { CHECK_MS, makeOutageWatcher } from "./health-alerts";
   const stopHealth = health.start(db, [
     "pagermon", "rfspager", "telegram", ...PUBLIC_INSTANCES.map((i) => i.label),
   ]);
-  installShutdown(process, stopHealth);
+  installShutdown(process, async () => { await Promise.allSettled([close(), stopHealth()]); });
 
   console.log("Pager feeder starting — writing direct to Supabase");
 

@@ -170,6 +170,7 @@ class Store {
   }
 
   seed() {
+    if (this.tables.push_deliveries.some((d) => d.kind === "new" || d.kind === "update")) return;
     const jobs = new Map<string, string>();
     for (const i of this.tables.incidents) {
       if (!i.pushed_at || !i.incident_no || Date.parse(i.received_at) <= Date.now() - 86_400_000) continue;

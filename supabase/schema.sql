@@ -615,7 +615,10 @@ alter table public.push_subscriptions add column if not exists quiet_end smallin
 
 -- Treat jobs alerted by the previous feeder as already delivered, so the switch
 -- doesn't re-alert them. A narrowed device's proof is its auto-follow row.
--- The feeder calls this at startup; idempotent.
+-- The feeder calls this at startup, but it is for the switch-over only: once the
+-- ledger holds a real alert it does nothing. Later on a follow is NOT proof (a
+-- member can follow a job by hand, or the process can die between saving a follow
+-- and saving its alert), and taking it as such would silence a callout.
 create or replace function public.seed_push_deliveries()
 returns void language sql set search_path = ''
 as $$
@@ -627,9 +630,10 @@ as $$
              and received_at > now() - interval '24 hours'
            group by incident_no) j
     join public.push_subscriptions s on s.device_id is not null
-   where s.alert_all or exists (
-     select 1 from public.incident_subscriptions f
-      where f.endpoint = s.endpoint and f.incident_no = j.incident_no)
+   where not exists (select 1 from public.push_deliveries d where d.kind in ('new','update'))
+     and (s.alert_all or exists (
+       select 1 from public.incident_subscriptions f
+        where f.endpoint = s.endpoint and f.incident_no = j.incident_no))
   on conflict (device_id, dedupe_key) do nothing;
 $$;
 revoke all on function public.seed_push_deliveries() from public, anon, authenticated;
@@ -765,5 +769,16 @@ create table if not exists public.feeder_health (
 alter table public.feeder_health enable row level security;
 revoke all on public.feeder_health from anon, authenticated;
 
+-- Spelled out because Supabase no longer grants new tables to its own API roles
+-- by default. Without this every alert and every enrolment fails, and only once
+-- the new app and feeder are running.
+grant select, insert, update, delete
+  on public.push_deliveries, public.rate_limits, public.feeder_health to service_role;
+
 commit;
 notify pgrst, 'reload schema';
+
+-- A new Supabase project grants none of this by default any more. RLS above
+-- still decides which rows a signed-in device can see.
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant select on public.incidents, public.pager_messages to authenticated;

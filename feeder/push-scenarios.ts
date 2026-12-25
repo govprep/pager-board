@@ -232,6 +232,25 @@ export function fanOutScenarios(makeDb: () => Promise<TestDb>): void {
     assert.deepEqual(sent.map((s) => s.to), ["wingecarribee"]);
   });
 
+  test("after a restart, following a job is not taken as proof of having been alerted", async () => {
+    await t.device("wingecarribee", narrowed(["WINGECARRIBEE"]));
+    await t.device("everything");
+    captureSends();
+    await push(t.client(), await t.page(RINGWOOD("CMEASCR1"))); // this feeder is past the switch-over
+    // Followed by hand, or by a process that died before saving the alert itself.
+    await t.page(PEARSONS_THIN);
+    await t.update("incidents", {}, { pushed_at: ago(0) });
+    await t.insert("incident_subscriptions", { incident_no: "26-138974", endpoint: (await t.rows("push_subscriptions"))[0].endpoint });
+    await t.page(PEARSONS_FULL);
+    const sent = captureSends();
+    const db = t.client(); // a new process
+    const stop = startPushDelivery(db);
+    await until(async () => (await t.ledger()).some(([who, kind]) => who === "wingecarribee" && kind === "new"));
+    await flushPushes(db);
+    stop();
+    assert.ok(sent.some((s) => s.to === "wingecarribee" && s.tag === "26-138974"));
+  });
+
   test("a failed evaluation is kept and retried, even though the page was already stamped", async () => {
     await t.device("wingecarribee", narrowed(["WINGECARRIBEE"]));
     const sent = captureSends();

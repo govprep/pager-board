@@ -46,6 +46,42 @@ export function queueScenarios(makeDb: () => Promise<TestDb>): void {
     assert.equal(sub.last_error, "HTTP 429", "kept: it explains last_failure_at");
   });
 
+  test("a Retry-After longer than the alert is good for still leaves one more try", async () => {
+    await t.device("phone");
+    captureSends(() => { throw httpError(503, { "retry-after": "86400" }); });
+    const db = t.client();
+    await pushPending(db, [await t.page(JOB)]);
+    await flushPushes(db);
+    const d = await row();
+    assert.equal(d.status, "pending");
+    const spare = Date.parse(d.expires_at) - Date.parse(d.next_attempt_at);
+    assert.ok(spare > 50_000 && spare < 70_000, String(spare));
+  });
+
+  test("stopping finishes the sends under way, hands back the rest and claims no more", async () => {
+    // One push service takes 20 at a time, so five of these are waiting their turn.
+    for (let i = 0; i < 25; i++) {
+      const device_id = await t.device(`p${i}`);
+      await t.insert("push_deliveries", { device_id, group_key: "g", kind: "new", dedupe_key: "k", expires_at: new Date(Date.now() + 600_000).toISOString() });
+    }
+    let release = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    let started = 0;
+    captureSends(async () => { started++; await gate; });
+    const queue = new PushQueue(t.client());
+    await queue.kick();
+    for (let i = 0; i < 400 && started < 20; i++) await new Promise((r) => setTimeout(r, 5));
+    const stopped = queue.stop();
+    release();
+    await stopped;
+    await queue.drain();
+    const rows = await t.rows("push_deliveries");
+    assert.equal(started, 20);
+    assert.equal(rows.filter((r) => r.status === "sent").length, 20);
+    const back = rows.filter((r) => r.status === "pending");
+    assert.ok(back.length === 5 && back.every((r) => Date.parse(r.next_attempt_at) <= Date.now() + 1000), "due again at once");
+  });
+
   test("5xx and network errors back off and stay pending", async () => {
     await t.device("phone");
     captureSends((_, nth) => { throw nth === 1 ? httpError(503) : new Error("ECONNRESET"); });

@@ -45,6 +45,27 @@ test("overhaul migration", async (t) => {
     await db.query("select seed_push_deliveries()"); await db.query("select seed_push_deliveries()");
     assert.deepEqual((await db.query<any>("select dedupe_key,status from push_deliveries")).rows, [{ dedupe_key: "new:26-1", status: "sent" }]);
   });
+  await t.test("seeding is for the switch-over only", async () => {
+    await db.query("insert into incidents(id,incident_no,pushed_at) values('26-9-A','26-9',now())");
+    await db.query("insert into incident_subscriptions(incident_no,endpoint) values('26-9','new')");
+    await db.query("select seed_push_deliveries()");
+    assert.equal((await one("select count(*)::int n from push_deliveries where group_key='26-9'")).n, 0);
+  });
+  await t.test("the server's own role can use everything it needs, with no default grants to lean on", async () => {
+    await db.exec("set role service_role");
+    try {
+      await db.query("select seed_push_deliveries()");
+      await db.query("select * from claim_push_deliveries(1)");
+      assert.equal((await one("select check_rate_limit('role',1,60) ok")).ok, true);
+      await db.query("insert into push_deliveries(device_id,group_key,kind,dedupe_key,expires_at) values($1,'r','test','role',now())", [dev]);
+      await db.query("insert into feeder_health(source) values('role') on conflict (source) do update set updated_at=now()");
+      await db.query("select adopt_push_endpoint($1,'new')", [dev]);
+      await db.query("delete from push_deliveries where dedupe_key='role'");
+      assert.equal((await one("select * from enroll_device_v2('nope',$1,'ua')", [hash("e")])).error_code, "invalid_code");
+    } finally {
+      await db.exec("reset role");
+    }
+  });
   await t.test("claiming leases a row once and skips expired ones", async () => {
     await db.query("insert into push_deliveries(device_id,group_key,kind,dedupe_key,expires_at) values($1,'g','new','live',now()+interval '1 hour'),($1,'g','new','dead',now()-interval '1 hour')", [dev]);
     const claim = async () => (await db.query<any>("select dedupe_key,attempts from claim_push_deliveries(10)")).rows;

@@ -32,6 +32,8 @@ const START_WITHIN_MS = LEASE_SECONDS * 1000 - SEND_DEADLINE_MS - 5_000;
 const SENDS_PER_HOST = 20;
 const DB_TIMEOUT_MS = 15_000;
 const MAX_BACKOFF_MS = 120_000;
+/** How long before an alert lapses its last try is made. */
+const LAST_TRY_MS = 60_000;
 
 export interface DeliveryRow {
   device_id: string;
@@ -139,6 +141,8 @@ export class PushQueue {
   // recorded, not re-sent.
   private unrecorded = new Map<number, Record<string, unknown>>();
 
+  private stopping = false;
+
   constructor(private db: SupabaseClient) {}
 
   /**
@@ -177,6 +181,7 @@ export class PushQueue {
    * enqueued just now are never left for the timer.
    */
   kick(): Promise<void> {
+    if (this.stopping) return Promise.resolve();
     this.again = true;
     this.claiming ??= this.claimAll();
     return this.claiming;
@@ -185,6 +190,17 @@ export class PushQueue {
   /** Send everything due, and wait for every send this process has started. */
   async drain(): Promise<void> {
     await this.kick();
+    while (this.inFlight.size) await Promise.all(this.inFlight);
+  }
+
+  /**
+   * For shutdown: claim nothing more, hand back what hasn't been started, and
+   * wait for the sends that have. Otherwise a restart would leave claimed alerts
+   * waiting out their lease, and repeat ones that were sent but not yet recorded.
+   */
+  async stop(): Promise<void> {
+    this.stopping = true;
+    await this.claiming;
     while (this.inFlight.size) await Promise.all(this.inFlight);
   }
 
@@ -197,7 +213,7 @@ export class PushQueue {
   private async claimAll(): Promise<void> {
     await null; // so kick() has stored this promise before the finally can clear it
     try {
-      while (this.again) {
+      while (this.again && !this.stopping) {
         this.again = false;
         // Taken before the call, so the lease is never thought longer than it is.
         const leasedAt = performance.now();
@@ -267,7 +283,10 @@ export class PushQueue {
     await stamped; // a dead endpoint has to be gone before we look for others below
     const retry = outcomes.find((o) => o.kind === "retry");
     if (retry) return this.retry(row, retry.status, retry.error, retry.retryAfterMs);
-    if (outcomes.some((o) => o.kind === "late")) return; // comes back when the lease lapses
+    if (outcomes.some((o) => o.kind === "late")) {
+      if (!this.stopping) return; // comes back when the lease lapses
+      return this.settle(row, { next_attempt_at: new Date().toISOString() });
+    }
 
     const gone = outcomes.find((o) => o.kind === "gone");
     if (gone) {
@@ -290,7 +309,7 @@ export class PushQueue {
     if (!lane) this.lanes.set(host, (lane = makeLane(SENDS_PER_HOST)));
 
     return lane(async (): Promise<Outcome> => {
-      if (performance.now() - leasedAt > START_WITHIN_MS) return { kind: "late" };
+      if (this.stopping || performance.now() - leasedAt > START_WITHIN_MS) return { kind: "late" };
       return attempt(row, to);
     });
   }
@@ -336,7 +355,11 @@ export class PushQueue {
   }
 
   private async retry(row: Claimed, status: number | null, error: string, atLeastMs: number): Promise<void> {
-    const wait = Math.max(backoffMs(row.attempts), atLeastMs);
+    // A push service may ask for longer than the alert is good for. Go once more
+    // just before it lapses, rather than let it expire without another try.
+    const lastChance = Date.parse(row.expires_at) - Date.now() - LAST_TRY_MS;
+    const backoff = backoffMs(row.attempts);
+    const wait = Math.max(backoff, Math.min(atLeastMs, lastChance));
     await this.settle(row, {
       next_attempt_at: new Date(Date.now() + wait).toISOString(), last_status: status, last_error: error,
     });

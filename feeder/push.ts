@@ -493,6 +493,13 @@ export function startPushDelivery(db: SupabaseClient): () => void {
   return state.stop;
 }
 
+/** Stop delivering for good, leaving nothing half done. For shutdown. */
+export async function stopPushDelivery(db: SupabaseClient): Promise<void> {
+  const state = states.get(db);
+  state?.stop?.();
+  await state?.queue.stop();
+}
+
 // ── Broadcast ───────────────────────────────────────────────────────────────
 
 /** A statewide notice, independent of any incident. */

@@ -9,7 +9,7 @@ import { attachFireWeatherWithin, upsertIncidentRows } from "../lib/fbi";
 import { makeMutex } from "../lib/mutex";
 import type { Incident } from "../lib/types";
 import { postPending } from "./slack";
-import { pushPending, startPushDelivery } from "./push";
+import { pushPending, startPushDelivery, stopPushDelivery } from "./push";
 
 export interface PagerLine {
   raw: string;
@@ -37,7 +37,17 @@ export type PostFn = (lines: PagerLine[], source: string) => Promise<void>;
 export interface Writer {
   post: PostFn;
   clear: () => Promise<void>;
+  /** For shutdown: finish the writes and sends under way, and start no more sends. */
+  close: () => Promise<void>;
 }
+
+// Pages the database wouldn't take are kept and tried again: the sources have
+// already moved past them and none will offer them twice.
+const RETRY_MIN_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
+const RETRY_FOR_MS = 2 * 60 * 60_000;
+/** Lines, across all batches. Days of traffic, and still only a few MB. */
+const RETRY_LINES = 5_000;
 
 /**
  * The write path shared by every source. Also starts background push delivery
@@ -64,6 +74,31 @@ export function makeWriter({ deliverPushes = true } = {}): Writer {
   // Slack runs behind its own lock: two batches of one job posting at once would
   // each find no thread and open one.
   const slackInTurn = makeMutex();
+
+  const writing = new Set<Promise<void>>();
+  let held = 0; // lines waiting to be written again
+
+  function writeAgain(lines: PagerLine[], source: string, heardAt: number, tries: number) {
+    if (Date.now() - heardAt > RETRY_FOR_MS || held + lines.length > RETRY_LINES) {
+      console.error(`[${source}] giving up on ${lines.length} line(s) the database wouldn't take`);
+      return;
+    }
+    held += lines.length;
+    const wait = Math.min(RETRY_MIN_MS * 2 ** tries, RETRY_MAX_MS);
+    console.warn(`[${source}] ${lines.length} line(s) not stored; trying again in ${wait / 1000}s`);
+    setTimeout(() => {
+      held -= lines.length;
+      void track(writeBoard(lines, source, heardAt, tries + 1))
+        .catch((err) => console.error(`[${source}]`, err instanceof Error ? err.message : err));
+    }, wait).unref();
+  }
+
+  function track(work: Promise<void>): Promise<void> {
+    writing.add(work);
+    const done = () => { writing.delete(work); };
+    work.then(done, done);
+    return work;
+  }
 
   // Wipes the board only. `pager_messages` is an append-only record of what came
   // over the air, so a board reset deliberately leaves it intact.
@@ -100,13 +135,13 @@ export function makeWriter({ deliverPushes = true } = {}): Writer {
     // The board path runs alongside it; the raw write is still settled before
     // we return, so a batch never leaves a write dangling behind it.
     try {
-      await writeBoard(lines, source);
+      await track(writeBoard(lines, source));
     } finally {
       await rawWrite;
     }
   }
 
-  async function writeBoard(lines: PagerLine[], source: string) {
+  async function writeBoard(lines: PagerLine[], source: string, heardAt = Date.now(), tries = 0) {
     // Board filter. Until now this lived in each source; it sits here so the
     // raw feed above sees the traffic the board rejects. A line earns a look
     // from the parser only if it's structurally sound or is a stand-down.
@@ -142,8 +177,10 @@ export function makeWriter({ deliverPushes = true } = {}): Writer {
     // default when it had neither, so we can't tell from received_at alone.
     const parsed = lines
       .map(({ raw, receivedAt }) => {
-        const inc = parsePagerMessage(raw, receivedAt);
-        return inc ? { inc, hasTime: receivedAt != null || pageTime(raw) != null } : null;
+        const hasTime = receivedAt != null || pageTime(raw) != null;
+        // A page on its second try was heard when it was heard, not now.
+        const inc = parsePagerMessage(raw, hasTime ? receivedAt : new Date(heardAt).toISOString());
+        return inc ? { inc, hasTime } : null;
       })
       // Only numbered incidents (RFS + FRNSW) are stored/mirrored — SES and
       // number-less pages are dropped at ingestion.
@@ -186,7 +223,10 @@ export function makeWriter({ deliverPushes = true } = {}): Writer {
     });
 
     // Not a return: some rows may have been stored, and those still alert.
-    if (error) console.error(`[${source}] supabase:`, error.message);
+    if (error) {
+      console.error(`[${source}] supabase:`, error.message);
+      writeAgain(lines, source, heardAt, tries);
+    }
 
     const count = data?.length ?? 0;
     if (count) console.log(`[${source}] +${count} incident(s)`);
@@ -207,5 +247,11 @@ export function makeWriter({ deliverPushes = true } = {}): Writer {
     }
   }
 
-  return { post: write, clear };
+  async function close() {
+    // Together: a page still being written leaves its alerts in the ledger, and the
+    // next process sends them as soon as it starts.
+    await Promise.allSettled([...writing, stopPushDelivery(db)]);
+  }
+
+  return { post: write, clear, close };
 }
