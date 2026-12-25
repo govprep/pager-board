@@ -67,6 +67,10 @@ let cache: { at: number; stations: Station[] } | null = null;
 // from being re-fetched on every single batch.
 let lastAttempt = 0;
 
+// The BOM request under way, if any, for callers that would rather wait for it
+// than be told there's nothing (see joinInFlight).
+let inFlight: Promise<Station[]> | null = null;
+
 // Said once per process rather than per lookup.
 let warnedUnconfigured = false;
 
@@ -113,8 +117,9 @@ async function fetchStations(): Promise<Station[]> {
 // qualifying job got a null FBI and the log said nothing at all. So the two
 // empty cases each say so, and neither is written to `cache`, which keeps the
 // last good list serving and lets the very next cycle recover.
-async function getStations(): Promise<Station[]> {
+async function getStations(joinInFlight = false): Promise<Station[]> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.stations;
+  if (joinInFlight && inFlight) return inFlight;
 
   if (!bomConfigured()) {
     if (!warnedUnconfigured) {
@@ -132,6 +137,12 @@ async function getStations(): Promise<Station[]> {
   if (Date.now() - lastAttempt < CACHE_MS) return cache?.stations ?? [];
   lastAttempt = Date.now();
 
+  inFlight = askBom().finally(() => { inFlight = null; });
+  return inFlight;
+}
+
+/** One BOM request. Never rejects: failure serves the last good list. */
+async function askBom(): Promise<Station[]> {
   try {
     const stations = await fetchStations();
     if (stations.length) {
@@ -240,7 +251,7 @@ function applyNull(group: IncidentRow[]) {
 export async function attachFireWeather<T extends IncidentRow>(
   db: SupabaseClient,
   rows: T[],
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; joinInFlight?: boolean } = {},
 ): Promise<T[]> {
   const byIncident = new Map<string, T[]>();
   for (const row of rows) {
@@ -281,7 +292,7 @@ export async function attachFireWeather<T extends IncidentRow>(
     }
   }
 
-  const stations = await getStations();
+  const stations = await getStations(opts.joinInFlight);
   const now = Date.now();
 
   for (const [incNo, group] of byIncident) {
@@ -330,4 +341,112 @@ export async function attachFireWeather<T extends IncidentRow>(
   }
 
   return rows;
+}
+
+// ── Without holding up a callout ────────────────────────────────────────────
+
+/** How long a page may wait for its fire weather before it goes out without. */
+export const FIRE_WEATHER_WAIT_MS = 1_500;
+
+const FBI_COLUMNS = [
+  "primary_fbi", "secondary_fbi", "fbi_station", "fbi_distance_km",
+  "fbi_observed_at", "fbi_computed_at", "fbi_observation",
+] as const;
+
+/** The row without any fbi_* keys: an upsert of it leaves those columns alone. */
+function withoutFbi<T extends IncidentRow>(row: T): T {
+  const copy: Record<string, unknown> = { ...row };
+  for (const c of FBI_COLUMNS) delete copy[c];
+  return copy as T;
+}
+
+/**
+ * attachFireWeather for the live feed, where the row is a callout: whatever BOM
+ * is doing, the rows come back within `waitMs`.
+ *
+ * In time, they carry their figures as usual. Otherwise they come back with no
+ * fbi_* keys at all, and `finish(ids)`, called once they're stored, waits for the
+ * lookup and fills in the figure. It never rejects, so it needn't be awaited.
+ *
+ * A row that qualifies but got no figure also comes back without the keys, never
+ * as null: null would wipe one that another batch filled in since we looked.
+ * Rows that don't qualify are still nulled, as attachFireWeather does. Because
+ * the shapes differ, store the result with upsertIncidentRows().
+ */
+export async function attachFireWeatherWithin<T extends IncidentRow>(
+  db: SupabaseClient,
+  rows: T[],
+  { waitMs = FIRE_WEATHER_WAIT_MS, attach = attachFireWeather as typeof attachFireWeather } = {},
+): Promise<{ rows: T[]; finish: (storedIds: string[]) => Promise<void> }> {
+  // Copies, because attachFireWeather writes on what it's given, and by the time
+  // a late answer comes the originals are on their way to the database.
+  const lookup = Promise.resolve()
+    .then(() => attach(db, rows.map((r) => ({ ...r })), { joinInFlight: true }))
+    .then((found) => found.map((r) => {
+      const fields: Record<string, unknown> = r;
+      const unknown = r.coords != null && isFireWeatherType(String(fields.type ?? "")) && fields.primary_fbi == null;
+      return unknown ? withoutFbi(r) : r;
+    }))
+    .catch((err) => {
+      console.error("[fbi] lookup:", err instanceof Error ? err.message : err);
+      return rows.map(withoutFbi);
+    });
+
+  let timer: NodeJS.Timeout | undefined;
+  const intime = await Promise.race([
+    lookup,
+    new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), waitMs); }),
+  ]);
+  clearTimeout(timer);
+  if (intime) return { rows: intime, finish: async () => {} };
+
+  console.warn(`[fbi] no answer in ${waitMs}ms — storing ${rows.length} row(s) without it for now`);
+  return {
+    rows: rows.map(withoutFbi),
+    finish: async (storedIds) => {
+      try {
+        await fillIn(db, await lookup, new Set(storedIds));
+      } catch (err) {
+        console.error("[fbi] late figure:", err instanceof Error ? err.message : err);
+      }
+    },
+  };
+}
+
+/** Write late figures to stored rows, touching nothing but the fbi_* columns. */
+async function fillIn(db: SupabaseClient, rows: IncidentRow[], stored: Set<string>): Promise<void> {
+  // A job's rows share one figure, so rows of the same job and type share a write.
+  const groups = new Map<string, IncidentRow[]>();
+  for (const row of rows) {
+    if (!stored.has(row.id) || row.primary_fbi == null) continue;
+    const key = JSON.stringify([row.incident_no, row.type]);
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  for (const group of groups.values()) {
+    const { error } = await db.from("incidents")
+      .update(Object.fromEntries(FBI_COLUMNS.map((c) => [c, group[0][c]])))
+      .in("id", group.map((r) => r.id))
+      .is("primary_fbi", null)      // somebody else's figure stands
+      .eq("type", group[0].type);   // re-typed since: that page did its own lookup
+    if (error) console.error("[fbi] late figure:", error.message);
+  }
+}
+
+/**
+ * Upsert rows that may or may not carry fbi_* keys. One statement per shape:
+ * PostgREST gives every row in a batch the same columns, so a row without the
+ * keys, sent alongside one with them, would be written as null after all.
+ */
+export async function upsertIncidentRows(
+  db: SupabaseClient, rows: IncidentRow[],
+): Promise<{ data: Array<{ id: string; incident_no: string }>; error: { message: string } | null }> {
+  const shapes = [rows.filter((r) => "primary_fbi" in r), rows.filter((r) => !("primary_fbi" in r))];
+  const results = await Promise.all(shapes.filter((s) => s.length).map((s) =>
+    db.from("incidents").upsert(s, { onConflict: "id" }).select("id, incident_no")));
+  // What was stored is reported even if the other half failed: those rows are on
+  // the board, and still have phones to ring.
+  return {
+    data: results.flatMap((r) => (r.data ?? []) as Array<{ id: string; incident_no: string }>),
+    error: results.find((r) => r.error)?.error ?? null,
+  };
 }

@@ -5,11 +5,11 @@ import { parseStandDown, mergeStandDown, applyStandDowns, type StandDown } from 
 import { passesBoardFilter } from "../lib/filter";
 import { recordRawMessages } from "../lib/raw-feed";
 import { collapseById, dropWeakerThanStored, type IncidentRow } from "../lib/incident-merge";
-import { attachFireWeather } from "../lib/fbi";
+import { attachFireWeatherWithin, upsertIncidentRows } from "../lib/fbi";
 import { makeMutex } from "../lib/mutex";
 import type { Incident } from "../lib/types";
 import { postPending } from "./slack";
-import { pushPending } from "./push";
+import { pushPending, startPushDelivery } from "./push";
 
 export interface PagerLine {
   raw: string;
@@ -39,7 +39,12 @@ export interface Writer {
   clear: () => Promise<void>;
 }
 
-export function makeWriter(): Writer {
+/**
+ * The write path shared by every source. Also starts background push delivery
+ * (a no-op without VAPID keys); a short-lived script that only wants to write
+ * rows can pass `deliverPushes: false`.
+ */
+export function makeWriter({ deliverPushes = true } = {}): Writer {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 
@@ -50,10 +55,15 @@ export function makeWriter(): Writer {
   }
 
   const db: SupabaseClient = createServerClient(url, key);
+  if (deliverPushes) startPushDelivery(db);
 
   // All sources share one writer, so this serialises the compare-then-upsert
   // across every one of them. See lib/mutex.ts for why that matters.
   const serialize = makeMutex();
+
+  // Slack runs behind its own lock: two batches of one job posting at once would
+  // each find no thread and open one.
+  const slackInTurn = makeMutex();
 
   // Wipes the board only. `pager_messages` is an append-only record of what came
   // over the air, so a board reset deliberately leaves it intact.
@@ -162,7 +172,9 @@ export function makeWriter(): Writer {
     ).map(({ row }) => row);
 
     // Nearest station's Fire Behaviour Index, for the RFS calls it applies to.
-    const withFireWeather = await attachFireWeather(db, unique);
+    // BOM gets a moment to answer; after that the callout goes without it and
+    // `finish` fills the figure in on the stored rows when it comes.
+    const { rows: withFireWeather, finish } = await attachFireWeatherWithin(db, unique);
 
     // Then the same comparison against what's already on the board, so a thinner
     // copy of a page can't overwrite a fuller one that landed earlier. Held
@@ -170,24 +182,28 @@ export function makeWriter(): Writer {
     const { data, error } = await serialize(async () => {
       const kept = await dropWeakerThanStored(db, withFireWeather, source);
       if (!kept.length) return { data: null, error: null };
-      return db.from("incidents").upsert(kept, { onConflict: "id" }).select("id");
+      return upsertIncidentRows(db, kept);
     });
 
-    if (error) {
-      console.error(`[${source}] supabase:`, error.message);
-      return;
-    }
+    // Not a return: some rows may have been stored, and those still alert.
+    if (error) console.error(`[${source}] supabase:`, error.message);
 
     const count = data?.length ?? 0;
     if (count) console.log(`[${source}] +${count} incident(s)`);
 
-    // Mirror to Slack (no-op unless SLACK_BOT_TOKEN is set) and fan out phone
-    // push (no-op unless VAPID keys are set). Both self-filter to pages not yet
-    // sent, so re-upserts of unchanged rows cost nothing.
+    // Ring the phones (no-op unless VAPID keys are set) and mirror to Slack
+    // (no-op unless SLACK_BOT_TOKEN is set). Neither waits for the other, and
+    // the source's next page waits for neither: both go out over somebody
+    // else's servers, which must not decide how fast a callout reaches us.
+    //
+    // Every upserted row goes to push, including ones it has seen before — a
+    // fuller copy of a stored page is exactly when a new area can match. A
+    // failure keeps the page queued, so there is no error to handle here.
     if (count) {
-      const upsertedIds = data!.map((r) => r.id);
-      await postPending(db, upsertedIds);
-      await pushPending(db, upsertedIds);
+      void finish(data!.map((r) => r.id));
+      void pushPending(db, data!);
+      void slackInTurn(() => postPending(db, data!.map((r) => r.id)))
+        .catch((err) => console.error("[slack]", err instanceof Error ? err.message : err));
     }
   }
 

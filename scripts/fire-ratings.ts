@@ -3,8 +3,9 @@
  *
  * Fetches BOM's registered-user Fire Danger Ratings page (product IDN10026),
  * has Gemini boil it down to three lines in the board's voice, and pushes that
- * to every enrolled device — a once-a-day statewide heads-up, not an incident
- * alert. See lib/fire-ratings.ts for the fetch/parse/summarise pieces and
+ * to every device that opted in — a once-a-day statewide heads-up, not an
+ * incident alert. It goes through the same delivery queue as the feeder's
+ * alerts, so a phone that can't be reached now is retried after this exits. See lib/fire-ratings.ts for the fetch/parse/summarise pieces and
  * feeder/push.ts:broadcast for the send.
  *
  *   npm run fire-ratings
@@ -103,12 +104,14 @@ async function main() {
     title: `🔥 ${lines[0]}`,
     body: lines.slice(1).join("\n"),
     tag: "fire-ratings",
+    issue: ratings.issued,
   };
   const reached = await broadcast(db, note);
 
-  // Record the issue only once we've fetched, summarised and broadcast it. A
-  // fetch or summary failure throws above and never reaches here, so the next
-  // run retries the same issue rather than skipping it as already done.
+  // Record the issue only once we've fetched, summarised and queued it. A
+  // failure of any of those throws above and never reaches here, so the next run
+  // retries the same issue rather than skipping it as already done. If only this
+  // write fails, that retry is harmless: each phone gets an issue once.
   const { error: upErr } = await db
     .from("fire_ratings_state")
     .upsert({ id: true, issued: ratings.issued, pushed_at: new Date().toISOString() });
