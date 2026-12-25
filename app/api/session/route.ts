@@ -1,51 +1,78 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { mintAccessToken } from "@/lib/access";
+import {
+  clearDeviceCookie, cookieDueForRenewal, crossSiteRefusal, findDevice, presentedTokens, setDeviceCookie,
+} from "@/lib/access-session";
 
 export const dynamic = "force-dynamic";
 
-type Member = { id: string; label: string; revoked_at: string | null };
-type Device = { id: string; revoked_at: string | null; member: Member | Member[] | null };
-
+// POST /api/session -> { accessToken, label, isAdmin }
+//
+// The device is known by its cookie, or by a legacy `{ token }` from localStorage,
+// which is moved onto the cookie here. The statuses matter to the client:
+//   401  no credential at all        -> ask for a code
+//   403  credential turned off       -> say so (and keep it: access can come back)
+//   503  can't tell right now        -> keep everything, try again
 export async function POST(req: Request) {
-  let token: unknown;
+  const crossSite = crossSiteRefusal(req);
+  if (crossSite) return crossSite;
   try {
-    token = (await req.json())?.token;
-  } catch {
-    // Malformed requests use the same validation response as a missing token.
-  }
-  if (typeof token !== "string" || !token || token.length > 256) {
-    return NextResponse.json({ error: "Missing device token" }, { status: 400 });
-  }
-
-  try {
-    const { data, error } = await supabase
-      .from("member_devices")
-      .select("id, revoked_at, member:members(id, label, revoked_at)")
-      .eq("device_token", token)
-      .maybeSingle();
-    if (error) {
-      console.error("Session lookup failed", error.code);
-      return NextResponse.json({ error: "Unable to start a session. Please try again." }, { status: 503 });
+    const presented = await presentedTokens(req);
+    if (!presented.length) {
+      return NextResponse.json({ error: "This device isn't enrolled." }, { status: 401 });
     }
-    const device = data as Device | null;
-    const member = Array.isArray(device?.member) ? device.member[0] : device?.member;
-    if (!device || device.revoked_at || !member || member.revoked_at) {
-      return NextResponse.json({ error: "Access revoked" }, { status: 403 });
+    for (const { token, fromCookie } of presented) {
+      const device = await findDevice(token);
+      if (!device?.active) continue;
+
+      const accessToken = await mintAccessToken(device.id);
+      // Presence is best effort; a failed stamp must not invalidate a valid login.
+      const { error: seenError } = await supabase
+        .from("member_devices")
+        .update({ last_seen_at: new Date().toISOString() })
+        .eq("id", device.id);
+      if (seenError) console.error("Device presence update failed", seenError.code);
+
+      const res = NextResponse.json(
+        { accessToken, label: device.label, isAdmin: device.isAdmin },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+      if (!fromCookie || cookieDueForRenewal(device)) setDeviceCookie(req, res, token);
+      return res;
     }
-
-    const accessToken = await mintAccessToken(device.id);
-    // Presence is best effort; a failed stamp must not invalidate a valid login.
-    const { error: seenError } = await supabase
-      .from("member_devices")
-      .update({ last_seen_at: new Date().toISOString() })
-      .eq("id", device.id);
-    if (seenError) console.error("Device presence update failed", seenError.code);
-
-    return NextResponse.json({ accessToken, label: member.label }, {
-      headers: { "Cache-Control": "no-store" },
-    });
-  } catch {
+    // The cookie is left alone. It opens nothing while access is off, it works
+    // again if an admin turns access back on, and clearing it here could wipe out
+    // one that another tab has just been given.
+    return NextResponse.json({ error: "Access revoked" }, { status: 403 });
+  } catch (error) {
+    console.error("Session failed", error instanceof Error ? error.message : error);
     return NextResponse.json({ error: "Unable to start a session. Please try again." }, { status: 503 });
+  }
+}
+
+// DELETE /api/session -> sign this device out for good: the row is revoked, which
+// frees its place on the code, and the cookie goes. Safe to repeat. On a database
+// failure the cookie stays, so the client can say it didn't work and try again
+// rather than leave a live credential nobody can see.
+export async function DELETE(req: Request) {
+  const crossSite = crossSiteRefusal(req);
+  if (crossSite) return crossSite;
+  try {
+    for (const { token } of await presentedTokens(req)) {
+      const device = await findDevice(token);
+      if (!device || device.revokedAt) continue;
+      const { error } = await supabase
+        .from("member_devices")
+        .update({ revoked_at: new Date().toISOString() })
+        .eq("id", device.id);
+      if (error) throw new Error(`Device revocation failed: ${error.code}`);
+    }
+    const res = NextResponse.json({ ok: true });
+    clearDeviceCookie(req, res);
+    return res;
+  } catch (error) {
+    console.error("Sign-out failed", error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: "Couldn't sign out. Please try again." }, { status: 503 });
   }
 }

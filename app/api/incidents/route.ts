@@ -23,19 +23,30 @@ function secretsMatch(a: string, b: string): boolean {
   return timingSafeEqual(ab, bb);
 }
 
-// True for an ADMIN request: one carrying the service role key.
-//
-// Deliberately stricter than isAuthed(). Wiping the board is an admin action,
-// and every enrolled member holds a valid access token — gating on that would
-// let any member destroy the board for everyone. This project has no HTTP admin
-// auth of its own; admin work (scripts/access.ts, the feeder) is done by holding
-// the service role key, so that's the credential this matches.
-function isAdmin(req: Request): boolean {
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+/** True when the request's bearer token is exactly `key`. */
+function bearerIs(req: Request, key: string | undefined): boolean {
   if (!key) return false; // never allow when the server has no secret configured
   const auth = req.headers.get("authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   return token !== "" && secretsMatch(token, key);
+}
+
+// True for an ADMIN request: one carrying the service role key.
+//
+// Deliberately stricter than isAuthed(). Wiping the board is destructive, and
+// every enrolled member holds a valid access token — gating on that would let
+// any member destroy the board for everyone. The /admin page's per-device flag
+// deliberately doesn't open this either: it manages people, not incidents.
+function isAdmin(req: Request): boolean {
+  return bearerIs(req, process.env.SUPABASE_SERVICE_ROLE_KEY);
+}
+
+// Who may POST pages in. INGEST_API_KEY, once set, is the ONLY key accepted, so
+// whatever sends pages needn't hold the service role key, which can read and
+// rewrite the whole database. Unset, the service role key works as it always has.
+function mayIngest(req: Request): boolean {
+  const ingestKey = process.env.INGEST_API_KEY?.trim();
+  return ingestKey ? bearerIs(req, ingestKey) : isAdmin(req);
 }
 
 // GET /api/incidents  -> a page of the board, newest first. Members only.
@@ -86,10 +97,11 @@ export async function GET(req: Request) {
 //
 // Example:
 //   curl -X POST https://belter.cmssweb.com.au/api/incidents \
+//     -H "Authorization: Bearer $INGEST_API_KEY" \
 //     -H "Content-Type: application/json" \
 //     -d '{"message":"2 STSUTTO - 26-118999 - Test fire - FIRECALL - 1 TEST ST,SUTTON,YASS VALLEY (NSW),2620 - [149.25,-35.15]"}'
 export async function POST(req: Request) {
-  if (!isAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!mayIngest(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   let lines: string[] = [];
 
   const contentType = req.headers.get("content-type") ?? "";

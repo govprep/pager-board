@@ -1,16 +1,19 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import Link from "next/link";
 import logo from "@/public/logo.jpg";
 import { clearBrowserAuth, getBrowserClient } from "@/lib/supabase-browser";
-import { setAccessToken } from "@/lib/session-client";
+import { setAccessToken, setSessionInfo, useSessionInfo } from "@/lib/session-client";
+import {
+  COOKIES_BLOCKED, enrol, finishUpgrade, openSessionChannel, signOutDevice, startSession,
+} from "@/lib/access-client";
+import ConfirmDialog from "@/components/admin/ConfirmDialog";
 
-const STORAGE_KEY = "belterhub.invite";
 const REFRESH_MS = 45 * 60 * 1000;
 const RETRY_MS = 10 * 1000;
-let memoryToken: string | null = null;
 
 function LoadingScreen() {
   return <div className="auth-screen" role="status"><p className="auth-sub">Loading your board…</p></div>;
@@ -18,121 +21,95 @@ function LoadingScreen() {
 
 const PagerBoard = dynamic(() => import("@/components/PagerBoard"), { loading: LoadingScreen });
 const RawFeed = dynamic(() => import("@/components/RawFeed"), { loading: LoadingScreen });
-// ssr: false, unlike the other two — Mapbox GL reaches for `window` as it loads,
+const AdminPanel = dynamic(() => import("@/components/admin/AdminPanel"), { loading: LoadingScreen });
+// ssr: false, unlike the others — Mapbox GL reaches for `window` as it loads,
 // so the map may only ever be built in the browser.
 const LiveMap = dynamic(() => import("@/components/LiveMap"), { ssr: false, loading: LoadingScreen });
 type Phase = "checking" | "need-code" | "revoked" | "authed";
-type Enrollment = { token: string; error?: never } | { token?: never; error: string };
 
-function readDeviceToken(): string | null {
-  try {
-    memoryToken = localStorage.getItem(STORAGE_KEY) ?? memoryToken;
-  } catch {
-    // Browsers with unavailable storage can still use a session in this tab.
-  }
-  return memoryToken;
+/** Turn this device's alerts off, as far as that's possible from here. */
+async function disableAlerts(): Promise<void> {
+  const push = (await import("@/lib/push-client")) as unknown as { disableAlerts?: () => Promise<void> };
+  await push.disableAlerts?.();
 }
 
-function storeDeviceToken(token: string | null) {
-  memoryToken = token;
-  try {
-    if (token) localStorage.setItem(STORAGE_KEY, token);
-    else localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Keep the credential in memory if persistent storage is unavailable.
-  }
-}
-
-async function enroll(code: string): Promise<Enrollment> {
-  try {
-    const res = await fetch("/api/enroll", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, userAgent: navigator.userAgent }),
-    });
-    const data = await res.json();
-    if (res.ok && typeof data.token === "string" && data.token) {
-      storeDeviceToken(data.token);
-      return { token: data.token };
-    }
-    return { error: typeof data.error === "string" ? data.error : "Couldn't enrol with that code." };
-  } catch {
-    return { error: "Network error — please try again." };
-  }
+function NotAdmin() {
+  return (
+    <div className="auth-screen">
+      <div className="auth-card">
+        <h1 className="auth-title">Admins only</h1>
+        <p className="auth-sub">This device can&apos;t manage people.</p>
+        <Link className="auth-link" href="/">Back to the board</Link>
+      </div>
+    </div>
+  );
 }
 
 export default function AccessGate({
   view = "board",
   demo = false,
 }: {
-  view?: "board" | "raw" | "map";
+  view?: "board" | "raw" | "map" | "admin";
   demo?: boolean;
 }) {
-  const [phase, setPhase] = useState<Phase>("checking");
-  const [deviceToken, setDeviceToken] = useState<string | null>(null);
+  const [phase, setPhaseState] = useState<Phase>("checking");
+  // The same value for the session loop, which outlives the render it began in.
+  const phaseRef = useRef<Phase>("checking");
+  // Bumped to throw the current session loop away and ask the server afresh.
+  const [epoch, setEpoch] = useState(0);
   const [codeInput, setCodeInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
+  const { isAdmin } = useSessionInfo();
   const accessRef = useRef<string | null>(null);
-  // Effect replay in StrictMode must await the same enrollment, not use another slot.
-  const initialEnrollment = useRef<Promise<Enrollment> | null>(null);
-  const generation = useRef(0);
   const submittingRef = useRef(false);
+  // A code from the link that opened the page, kept until it has been used.
+  const linkCode = useRef<string | null>(null);
+  // Effect replay in StrictMode must await the same enrolment, not use another slot.
+  const linkEnrolment = useRef<Promise<string | null> | null>(null);
+  const justEnrolled = useRef(false);
+  const channel = useRef<ReturnType<typeof openSessionChannel> | null>(null);
+
+  function setPhase(next: Phase) {
+    phaseRef.current = next;
+    setPhaseState(next);
+  }
+  function restart() {
+    setPhase("checking");
+    setEpoch((n) => n + 1);
+  }
 
   useEffect(() => {
-    const current = ++generation.current;
-    let cancelled = false;
-    const url = new URL(window.location.href);
-    const fromLink = url.searchParams.get("code") ?? url.searchParams.get("invite");
-    if (url.searchParams.has("code") || url.searchParams.has("invite")) {
-      url.searchParams.delete("code");
-      url.searchParams.delete("invite");
-      window.history.replaceState(window.history.state, "", url.toString());
-    }
-    const saved = readDeviceToken();
-    if (!saved && fromLink && !initialEnrollment.current) initialEnrollment.current = enroll(fromLink);
-    async function initialize() {
-      if (saved) {
-        setDeviceToken(saved);
-        return;
-      }
-      if (initialEnrollment.current) {
-        const result = await initialEnrollment.current;
-        if (cancelled) return;
-        if (result.token) {
-          setDeviceToken(result.token);
-          return;
-        }
-        setError(result.error ?? null);
-      }
-      if (!cancelled) setPhase("need-code");
-    }
-    void initialize();
-    function storageChanged(event: StorageEvent) {
-      if (event.key !== STORAGE_KEY && event.key !== null) return;
-      memoryToken = event.newValue;
-      setDeviceToken(event.newValue);
-      setPhase(event.newValue ? "checking" : "need-code");
-    }
-    window.addEventListener("storage", storageChanged);
-    return () => {
-      cancelled = true;
-      if (generation.current === current) generation.current++;
-      window.removeEventListener("storage", storageChanged);
-    };
+    const opened = openSessionChannel((event) => {
+      // A board that's already up has nothing to gain from another tab enrolling.
+      if (event === "signed-out" || phaseRef.current !== "authed") restart();
+    });
+    channel.current = opened;
+    return () => { channel.current = null; opened.close(); };
   }, []);
 
   useEffect(() => {
-    if (!deviceToken) return;
     let cancelled = false;
     let inFlight = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let expiresAt = 0;
     const controller = new AbortController();
 
+    // Take the code out of the address bar before anything else can read it.
+    const url = new URL(window.location.href);
+    const fromLink = url.searchParams.get("code") ?? url.searchParams.get("invite");
+    if (fromLink !== null) {
+      linkCode.current = fromLink.trim() || null;
+      url.searchParams.delete("code");
+      url.searchParams.delete("invite");
+      window.history.replaceState(window.history.state, "", url.toString());
+    }
+
     function clearAccess() {
       accessRef.current = null;
       setAccessToken(null);
+      setSessionInfo(null);
       void clearBrowserAuth().catch(() => console.error("Unable to clear Realtime authentication"));
     }
 
@@ -140,49 +117,76 @@ export default function AccessGate({
       if (cancelled || inFlight) return;
       clearTimeout(timer);
       inFlight = true;
-      let delay = RETRY_MS;
+      let delay: number | null = RETRY_MS;
       try {
-        const res = await fetch("/api/session", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token: deviceToken }),
-          signal: controller.signal,
-        });
+        let session = await startSession(controller.signal);
         if (cancelled) return;
-        if (res.status === 403) {
+        // The link's code is only spent once the server says this browser has no
+        // working session: we can't see the cookie, so we have to ask.
+        if ((session.status === "none" || session.status === "revoked") && linkCode.current) {
+          linkEnrolment.current ??= enrol(linkCode.current);
+          const problem = await linkEnrolment.current;
+          if (cancelled) return;
+          const code = linkCode.current;
+          linkCode.current = null;
+          linkEnrolment.current = null;
+          if (problem) {
+            delay = null;
+            clearAccess();
+            setCodeInput(code);
+            setError(problem);
+            setPhase("need-code");
+            return;
+          }
+          justEnrolled.current = true;
+          channel.current?.announce("signed-in");
+          session = await startSession(controller.signal);
+          if (cancelled) return;
+        }
+        if (session.status === "none" || session.status === "revoked") {
+          delay = null; // nothing to retry until there's a new code
           clearAccess();
-          storeDeviceToken(null);
-          setDeviceToken(null);
-          setPhase("revoked");
+          if (justEnrolled.current && session.status === "none") setError(COOKIES_BLOCKED);
+          // Clears a "can't connect" from while we were trying, but not a message
+          // the code form is already showing.
+          else if (phaseRef.current === "checking") setError(null);
+          justEnrolled.current = false;
+          setPhase(session.status === "none" ? "need-code" : "revoked");
           return;
         }
-        if (!res.ok) throw new Error("Session unavailable");
-        const data = await res.json();
-        if (typeof data.accessToken !== "string" || !data.accessToken) throw new Error("Invalid session");
+        if (session.status === "unavailable") throw new Error("Session unavailable");
+        justEnrolled.current = false;
+        linkCode.current = null; // already signed in, so the link has nothing to add
+        await getBrowserClient().realtime.setAuth(session.accessToken);
         if (cancelled) return;
-        await getBrowserClient().realtime.setAuth(data.accessToken);
-        if (cancelled) return;
-        accessRef.current = data.accessToken;
-        setAccessToken(data.accessToken);
+        accessRef.current = session.accessToken;
+        setAccessToken(session.accessToken);
+        setSessionInfo({ label: session.label, isAdmin: session.isAdmin });
         // Refresh at 45 minutes; stop rendering authenticated content on expiry.
         expiresAt = Date.now() + 59 * 60 * 1000;
         setError(null);
         setPhase("authed");
         delay = REFRESH_MS;
+        // In the background: until it succeeds, the stored token goes on working.
+        void finishUpgrade(session.storedToken);
       } catch {
-        if (cancelled) return;
-        setError("Unable to connect. Retrying shortly…");
-        if (Date.now() >= expiresAt) {
-          clearAccess();
+        if (cancelled || Date.now() < expiresAt) return;
+        clearAccess();
+        // Someone already at the code form keeps it, with whatever they've typed;
+        // it's only the board that has to come down.
+        if (phaseRef.current === "authed" || phaseRef.current === "checking") {
+          setError("Unable to connect. Retrying shortly…");
           setPhase("checking");
         }
       } finally {
         inFlight = false;
-        if (!cancelled && memoryToken) timer = setTimeout(() => void keepFresh(), delay);
+        if (!cancelled && delay !== null) timer = setTimeout(() => void keepFresh(), delay);
       }
     }
+    // Also how a code screen notices that another tab enrolled, or that an admin
+    // turned access back on.
     function refreshOnReturn() {
-      if (document.visibilityState === "visible") void keepFresh();
+      if (document.visibilityState === "visible" && !submittingRef.current) void keepFresh();
     }
     document.addEventListener("visibilitychange", refreshOnReturn);
     window.addEventListener("online", refreshOnReturn);
@@ -195,35 +199,37 @@ export default function AccessGate({
       document.removeEventListener("visibilitychange", refreshOnReturn);
       window.removeEventListener("online", refreshOnReturn);
     };
-  }, [deviceToken]);
+  }, [epoch]);
 
   async function submitCode(e: React.FormEvent) {
     e.preventDefault();
     const code = codeInput.trim();
     if (!code || submittingRef.current) return;
     submittingRef.current = true;
-    const current = generation.current;
     setSubmitting(true);
     setError(null);
-    const result = await enroll(code);
+    const problem = await enrol(code);
     submittingRef.current = false;
-    if (generation.current !== current) return;
     setSubmitting(false);
-    if (!result.token) {
-      setError(result.error ?? "Couldn't enrol with that code.");
+    if (problem) {
+      setError(problem);
       return;
     }
-    setPhase("checking");
-    setDeviceToken(result.token);
+    setCodeInput("");
+    justEnrolled.current = true;
+    channel.current?.announce("signed-in");
+    restart();
   }
 
-  function signOut() {
-    storeDeviceToken(null);
-    accessRef.current = null;
-    setAccessToken(null);
-    setDeviceToken(null);
+  async function signOut(): Promise<string | null> {
+    if (!(await signOutDevice(disableAlerts))) {
+      return "Couldn't sign out, so this device is still signed in. Alerts may already be off. Check your connection and try again.";
+    }
+    channel.current?.announce("signed-out");
+    setConfirmingSignOut(false);
     setError(null);
-    setPhase("need-code");
+    restart(); // the server's answer, not our assumption, brings up the code screen
+    return null;
   }
 
   if (phase === "checking") {
@@ -239,7 +245,19 @@ export default function AccessGate({
   if (phase === "authed") {
     if (view === "raw") return <RawFeed getToken={() => accessRef.current} />;
     if (view === "map") return <LiveMap getToken={() => accessRef.current} demo={demo} />;
-    return <PagerBoard getToken={() => accessRef.current} onSignOut={signOut} />;
+    if (view === "admin") return isAdmin ? <AdminPanel /> : <NotAdmin />;
+    return (
+      <>
+        <PagerBoard getToken={() => accessRef.current} onSignOut={() => setConfirmingSignOut(true)} />
+        {confirmingSignOut && (
+          <ConfirmDialog title="Sign out of this device?" confirmLabel="Sign out" busyLabel="Signing out…" danger
+            busyNote="Turning off alerts, then signing out. This can take a few seconds."
+            onConfirm={signOut} onClose={() => setConfirmingSignOut(false)}>
+            You&apos;ll need your access code to get back in, and alerts on this device will stop.
+          </ConfirmDialog>
+        )}
+      </>
+    );
   }
 
   return (
