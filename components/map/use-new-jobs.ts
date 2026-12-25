@@ -96,9 +96,12 @@ export function useNewJobs(
     // ...and the newest of them opens its own card, so the answer to "what was
     // that?" is already on screen. Only over an empty corner or over another
     // card that opened itself — a card somebody actually asked for is theirs
-    // until they close it. `arrived` follows `entries`, which is newest first.
+    // until they close it, or until its job leaves the window and takes the card
+    // with it. `arrived` follows `entries`, which is newest first.
     const newest = arrived[0];
-    if (newest && (!selectedRef.current || autoCardRef.current)) openCard(newest.key, true);
+    const open = selectedRef.current;
+    const theirs = open !== null && !autoCardRef.current && entries.some((e) => e.key === open);
+    if (newest && !theirs) openCard(newest.key, true);
   }, [entries, loading, openCard, chime, selectedRef, autoCardRef]);
 
   // Badge timers outlive a refresh but must not outlive the map.
