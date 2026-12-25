@@ -15,24 +15,24 @@ import AreaScreen from "@/components/console/AreaScreen";
 import DistrictScreen from "@/components/console/DistrictScreen";
 import FireScreen from "@/components/console/FireScreen";
 import { AlertIcon, FeedStatus } from "@/components/console/parts";
-import { useConsoleSettings, SCREENS, SECONDS } from "@/components/console/use-console-settings";
+import { useConsoleSettings } from "@/components/console/use-console-settings";
 import { useDashboard } from "@/components/console/use-dashboard";
 import WeatherScreen from "@/components/console/WeatherScreen";
 import { areas } from "@/lib/console/areas";
 import { advancePlayback, alertKind, alertLabel, incidentScrollDuration, incidentScrollPosition, type Screen } from "@/lib/console/display";
 import { incidentsIn } from "@/lib/console/ratings";
+import { areaPages, PER_PAGE, SCREENS, SECONDS } from "@/lib/console/settings";
 
-const PER_PAGE = 4;
 const URGENT_MS = 6_000;
 
 export default function ConsoleView() {
   const [now, setNow] = useState(() => Date.now());
-  const { area, district, seconds, playback, setPlayback, show, chooseArea, chooseDistrict, chooseSeconds } = useConsoleSettings();
+  const { area, district, seconds, playback, setPlayback, show, chooseArea, chooseDistrict, chooseSeconds, pinned, choosePage } = useConsoleSettings();
   const { data, incidents, failed } = useDashboard(now);
   const { screen, auto, elapsed } = playback;
 
-  const pages = screen === "area" ? Math.ceil(area.districts.length / PER_PAGE) : 1;
-  const page = Math.min(playback.page, pages - 1);
+  const pages = screen === "area" ? areaPages(area) : 1;
+  const page = Math.min(pinned ?? playback.page, pages - 1);
   const shown = area.districts.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
   const districtIncidents = incidentsIn(district, incidents);
   // A page stays up long enough for its longest list to have gone past.
@@ -41,12 +41,14 @@ export default function ConsoleView() {
   const duration = incidentScrollDuration(longest, seconds);
   const positionFor = (count: number) => incidentScrollPosition(count, elapsed, duration);
 
-  const timing = useRef({ pages, duration });
-  timing.current = { pages, duration };
+  // A page chosen by hand is the only one the rotation stops at.
+  const stops = pinned === null ? pages : 1;
+  const timing = useRef({ stops, duration });
+  timing.current = { stops, duration };
   useEffect(() => {
     const timer = setInterval(() => {
       setNow(Date.now());
-      setPlayback((state) => advancePlayback(state, timing.current.pages, timing.current.duration));
+      setPlayback((state) => advancePlayback(state, timing.current.stops, timing.current.duration));
     }, 1000);
     return () => clearInterval(timer);
   }, [setPlayback]);
@@ -61,7 +63,7 @@ export default function ConsoleView() {
   const [weatherWanted, setWeatherWanted] = useState(false);
   if (!weatherWanted && (auto || screen === "weather")) setWeatherWanted(true);
 
-  const turn = (by: number) => setPlayback((state) => ({ ...state, page: (page + by + pages) % pages, elapsed: 0 }));
+  const turn = (by: number) => choosePage((page + by + pages) % pages);
 
   return (
     <div className="app console-app">
@@ -121,6 +123,7 @@ export default function ConsoleView() {
                 <FeedStatus feed={data.rfsIncidents} now={now} prefix="RFS incidents checked" />
                 {pages > 1 && (
                   <div className="console-pages">
+                    {pinned !== null && <button className="chip" onClick={() => choosePage(null)}>Show all pages</button>}
                     <button className="chip" onClick={() => turn(-1)} aria-label="Previous districts">‹</button>
                     <span>{page + 1}/{pages}</span>
                     <button className="chip" onClick={() => turn(1)} aria-label="Next districts">›</button>

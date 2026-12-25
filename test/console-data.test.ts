@@ -14,6 +14,8 @@ import { FLASH_HISTORY_MS, mergeFlashes, parseFlashes } from "../lib/console/lig
 import { mergeOutlook, parseStoredOutlook, retainedDay } from "../lib/console/outlook";
 import { districtRating, incidentsIn, outlookDay } from "../lib/console/ratings";
 import { restOfDay } from "../lib/console/rest-of-day";
+import { readSettings, writeSettings } from "../lib/console/settings";
+import { advancePlayback, type Playback } from "../lib/console/display";
 import { rfsTime } from "../lib/console/rfs-time";
 import type { DashboardData, FireWeatherDay, FireWeatherRating } from "../lib/console/types";
 import { publishFireOutlook } from "../feeder/fire-outlook";
@@ -149,4 +151,18 @@ test("an incident in a council two districts share is shown in both", () => {
   assert.deepEqual(shownIn("Murrumbidgee").sort(), ["mia", "mid-murray"]);
   assert.deepEqual(shownIn("Wollondilly"), ["southern-highlands"]);
   assert.deepEqual(shownIn("Randwick"), []);
+});
+
+test("a page of districts chosen by hand is remembered, and the only one the rotation stops at", () => {
+  const chosen = readSettings("?area=greater-sydney&page=2&seconds=10&auto=1", "", false);
+  assert.equal(chosen.pinned, 1);
+  const saved = writeSettings(chosen).toString();
+  assert.deepEqual(readSettings("", saved, true), chosen, "opened from the board's button");
+  assert.equal(readSettings("?area=hunter", saved, false).pinned, null, "another area's page means nothing here");
+  assert.equal(readSettings("?auto=0", saved, false).pinned, 1);
+  for (const page of ["0", "3", "1.5", "x", ""]) assert.equal(readSettings(`?area=greater-sydney&page=${page}`, "", false).pinned, null, page);
+  // One stop: the area screen gives way to the next one after a single page.
+  let state: Playback = { screen: "area", page: 0, elapsed: 0, auto: true };
+  for (let i = 0; i < 10; i++) state = advancePlayback(state, 1, 10);
+  assert.equal(state.screen, "district");
 });

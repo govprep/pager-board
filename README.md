@@ -58,6 +58,7 @@ bans and RFS incidents by district, the fire weather outlook, and a rain, wind a
 lightning map. It takes the same invite as the board and turns its own pages. What
 it shows is kept in the address, so set it up once and bookmark it, e.g.
 `/console?area=greater-sydney&district=southern-highlands&seconds=20&auto=1`.
+A page of districts picked with the arrows (`page=2`) is the only one it then stops at.
 
 It reads public RFS, BoM and Open-Meteo feeds through `/api/console/*`. The 7-day
 outlook and local FBI need BoM's login, so the feeder fetches those and publishes

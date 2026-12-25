@@ -65,6 +65,21 @@ test("each screen shows its feeds, and the address remembers where it was", asyn
   await expect(tab(page, "Fire weather")).toHaveAttribute("aria-pressed", "true");
 });
 
+test("the page of districts you choose is the one it comes back to", async ({ page }) => {
+  await fakeFeeds(page);
+  await signIn(page, "/console?auto=0");
+  const second = page.getByRole("button", { name: /^Southern Highlands/ });
+  await page.getByRole("button", { name: "Next districts" }).click();
+  await expect(second).toBeVisible();
+  await tab(page, "Weather").click();
+  await tab(page, "Area").click();
+  await expect(second).toBeVisible();
+  await page.goto("/console");
+  await expect(second).toBeVisible();
+  await page.getByRole("button", { name: "Show all pages" }).click();
+  await expect(second).toBeHidden();
+});
+
 for (const { width, height } of [{ width: 320, height: 568 }, { width: 1920, height: 1080 }]) {
   test(`the console fits ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
