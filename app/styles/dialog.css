@@ -4,7 +4,7 @@
   /* Sit below the topbar so the logo/header stay visible — at whatever height the
      topbar actually is. It was pinned to the desktop 50px, which on a phone (where
      the header wraps to two rows) started the overlay part-way up the header, and
-     in the installed app ignored the status-bar inset on top of that. PagerBoard
+     in the installed app ignored the status-bar inset on top of that. Topbar.tsx
      measures the header and publishes --topbar-h. */
   top: var(--topbar-h);
   left: 0;
@@ -16,7 +16,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 24px max(24px, env(safe-area-inset-bottom, 0px));
+  padding:
+    24px
+    max(24px, env(safe-area-inset-right, 0px))
+    max(24px, env(safe-area-inset-bottom, 0px))
+    max(24px, env(safe-area-inset-left, 0px));
 }
 /* Shared by the incident card and the alert-preferences dialog: content-sized,
    scrolling as a whole once it runs out of room. */
@@ -81,20 +85,21 @@
   gap: 10px;
 }
 .modal-close {
-  font-size: 22px;
+  min-width: 36px;
+  min-height: 36px;
+  font-size: 24px;
   line-height: 1;
   color: var(--text-2);
-  padding: 0 4px;
 }
 .modal-close:hover { color: var(--text); }
 
 .follow-btn {
   background: var(--surface-2);
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
-  height: 30px;
+  min-height: 34px;
   padding: 0 12px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text);
   white-space: nowrap;
   flex: none;
@@ -116,18 +121,17 @@
   align-items: center;
   gap: 6px;
   padding: 9px 10px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--text-3);
+  color: var(--text-2);
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
 }
-.modal-tab:hover { color: var(--text-2); }
+.modal-tab:hover { color: var(--text); }
 .modal-tab.on { color: var(--text); border-bottom-color: var(--text); }
 .modal-tab-count {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--text-3);
 }
@@ -141,7 +145,7 @@
 /* The details panel is never its own scroll container — it sets the card's
    height, so it always shows in full. */
 .incident-modal .modal-body { flex: none; }
-/* The inactive tab's panel stays mounted (see PagerBoard). Needed explicitly:
+/* The inactive tab's panel stays mounted (see IncidentModal.tsx). Needed explicitly:
    an author `display` beats the browser's own [hidden] rule. */
 .modal-body[hidden] { display: none; }
 .messages-panel:not([hidden]) {
@@ -157,11 +161,11 @@
   gap: 6px;
 }
 .modal-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .modal-value {
   font-size: 14px;
@@ -214,13 +218,13 @@
 .msg-spacer { flex: 1 1 auto; }
 .msg-time {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
   letter-spacing: 0.03em;
   white-space: nowrap;
 }
-.msg-origin { font-size: 11px; color: var(--text-2); }
+.msg-origin { font-size: 12px; color: var(--text-2); }
 
 /* Loading / empty / error, centred in the panel the list would have filled. */
 .msg-note {
@@ -231,8 +235,8 @@
   justify-content: center;
   padding: 24px;
   text-align: center;
-  font-size: 12px;
-  color: var(--text-3);
+  font-size: 14px;
+  color: var(--text-2);
 }
 
 .incident-map {
@@ -262,10 +266,12 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 10px 12px;
+  flex: none;
+  padding: 10px max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
   border-bottom: 1px solid var(--border-2);
   color: var(--tag-fire-text);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.45;
 }
 .modal-head-actions { flex-wrap: wrap; }
 .modal-head-actions .prefs-warn { max-width: 240px; }
@@ -287,8 +293,8 @@
   appearance: none;
   border: none;
   background: transparent;
-  color: var(--text-3);
-  font-size: 11px;
+  color: var(--text);
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
   padding: 4px 10px;
@@ -296,8 +302,8 @@
   cursor: pointer;
 }
 .map-style-toggle button.active {
-  background: var(--accent, #e01b24);
-  color: #fff;
+  background: var(--text);
+  color: var(--bg);
 }
 /* Shown over the canvas while an address is being geocoded. */
 .map-locating {
@@ -307,10 +313,29 @@
   z-index: 1;
   padding: 4px 10px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--text-2, #cbd2dd);
+  color: var(--text);
   background: rgba(20, 22, 28, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(6px);
+}
+
+@media (max-width: 1000px), (pointer: coarse) {
+  .modal-close { min-width: 44px; min-height: 44px; margin: -6px -8px -6px 0; }
+  .follow-btn { min-height: 44px; font-size: 14px; }
+  .modal-tab { min-height: 44px; padding: 0 12px; font-size: 15px; }
+  .modal-value { font-size: 15px; }
+  .map-style-toggle button { min-height: 44px; padding: 0 14px; }
+  .msg-time, .msg-origin { font-size: 13px; }
+}
+@media (max-width: 700px) {
+  .modal-overlay {
+    padding: 12px 12px max(12px, env(safe-area-inset-bottom, 0px));
+  }
+}
+/* A phone on its side has little height, so spend it on the card. */
+@media (max-height: 500px) {
+  .modal-overlay { padding-top: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)); }
+  .incident-map-canvas, .map-fallback { height: 200px; min-height: 0; }
 }

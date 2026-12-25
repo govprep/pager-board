@@ -1,11 +1,15 @@
-/* ── auth / SMS OTP login ────────────────────────────── */
+/* ── access code screen ────────────────────────────── */
 .auth-screen {
   min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--bg);
-  padding: max(24px, env(safe-area-inset-top, 0px)) 24px max(24px, env(safe-area-inset-bottom, 0px));
+  padding:
+    max(24px, env(safe-area-inset-top, 0px))
+    max(16px, env(safe-area-inset-right, 0px))
+    max(24px, env(safe-area-inset-bottom, 0px))
+    max(16px, env(safe-area-inset-left, 0px));
 }
 .auth-card {
   width: 100%;
@@ -29,7 +33,8 @@
   margin: 0 0 6px;
 }
 .auth-sub {
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--text-2);
   text-align: center;
   margin: 0 0 18px;
@@ -38,7 +43,7 @@
   width: 100%;
   height: 44px;
   background: var(--surface-2);
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   padding: 0 14px;
   /* 16px, not 15: iOS Safari zooms the page in on any field smaller than that
@@ -48,15 +53,14 @@
   color: var(--text);
 }
 .auth-input::placeholder { color: var(--text-3); }
-.auth-input:focus { outline: none; border-color: rgba(255,255,255,0.3); }
 .auth-code {
   text-align: center;
   letter-spacing: 0.4em;
   font-size: 20px;
 }
 .auth-error {
-  font-size: 12px;
-  color: #ff6b6b;
+  font-size: 14px;
+  color: #ff8a8a;
   margin: 10px 0 0;
 }
 .auth-btn {
@@ -74,7 +78,8 @@
   display: block;
   width: 100%;
   margin-top: 12px;
-  font-size: 13px;
+  padding: 12px 0;
+  font-size: 14px;
   color: var(--text-2);
   text-align: center;
 }

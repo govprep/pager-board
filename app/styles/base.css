@@ -2,14 +2,16 @@
   --bg:       #000000;
   --surface:  #0d0d0d;
   --surface-2:#141414;
-  --border:   rgba(255,255,255,0.07);
-  --border-2: rgba(255,255,255,0.12);
+  --border:   rgba(255,255,255,0.10);
+  --border-2: rgba(255,255,255,0.18);
+  /* the edge of something to press or type in: 3:1 against every surface */
+  --control-border: #757575;
 
   --text:     #ffffff;
-  --text-2:   #888888;
-  --text-3:   #3d3d3d;
-
-  --link:     #ffffff;
+  /* Both are for reading, in sun as well as in the dark: 4.5:1 on every surface,
+     and on a row mid-flash. test/ui-styles.test.ts holds them to it. */
+  --text-2:   #b4b4b4;
+  --text-3:   #969696;
 
   /* type tags — solid, high contrast */
   --tag-fire-bg:     #7f1d1d;
@@ -25,7 +27,7 @@
   --tag-afa-bg:      #1f2937;
   --tag-afa-text:    #9ca3af;
   --tag-default-bg:  #1a1a1a;
-  --tag-default-text:#888888;
+  --tag-default-text:#b4b4b4;
 
   /* call sign badge */
   --badge-bg:   #1a1a1a;
@@ -62,18 +64,16 @@
   /* keyboard focus ring */
   --focus: #60a5fa;
 
-  /* Real height of the topbar, republished by PagerBoard whenever it changes —
-     it wraps to two rows on a phone and grows by the status-bar inset once the
+  /* Real height of the topbar, republished by Topbar.tsx whenever it changes —
+     it takes two rows on a phone and grows by the status-bar inset once the
      PWA is installed, so the incident card can't assume the desktop 50px. This
      is the fallback for the first paint and for pages that don't measure it. */
   --topbar-h: 50px;
 
   --btn:        #1d4ed8;
-  --btn-reset:  #292929;
 
   /* raw feed accent — terminal cyan against the otherwise monochrome board */
   --accent:     #22d3ee;
-  --accent-dim: rgba(34, 211, 238, 0.30);
 
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Consolas, Menlo, monospace;
@@ -85,7 +85,7 @@ html, body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--sans);
-  font-size: 13px;
+  font-size: 14px;
   -webkit-font-smoothing: antialiased;
   /* The board scrolls inside .list-wrap, so a pull past the top of that list was
      reaching the document and firing the browser's own pull-to-refresh — which
@@ -111,8 +111,6 @@ button:active, .map-link:active, .chip:active { opacity: 0.62; }
   outline-offset: 2px;
   border-radius: 3px;
 }
-.search:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
-.search input:focus-visible { outline: none; }
 
 .app {
   height: 100vh;
@@ -121,4 +119,36 @@ button:active, .map-link:active, .chip:active { opacity: 0.62; }
   flex-direction: column;
   background: var(--bg);
   overflow: hidden;
+}
+/* What the topbar leaves: the list scrolls inside it, everything else stays put. */
+.board-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* Said, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── small controls ──────────────────────────────────── */
+.chip {
+  flex: none;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.chip:hover { border-color: var(--text-2); color: var(--text); }
+.chip.on { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 600; }
+/* Ticked as well as filled. The second line is the same mark with nothing for a
+   screen reader to say, which aria-pressed has already said. */
+.chip.on::before { content: "✓ "; content: "✓ " / ""; }
+@media (max-width: 1000px), (pointer: coarse) {
+  .chip { min-height: 44px; min-width: 44px; padding: 4px 14px; font-size: 14px; }
 }

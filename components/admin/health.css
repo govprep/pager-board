@@ -40,5 +40,5 @@
 
 .health-push { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 .health-push div { padding: 10px 12px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--surface); }
-.health-push dt { font-size: 12px; color: var(--text-2); }
+.health-push dt { font-size: 13px; color: var(--text-2); }
 .health-push dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }

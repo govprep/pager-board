@@ -140,3 +140,7 @@
 @media (prefers-reduced-motion: reduce) {
   .admin-chevron { transition: none; }
 }
+
+@media (max-width: 1000px), (pointer: coarse) {
+  .admin-hint, .admin-said, .admin-error, .admin-meta, .admin-field, .admin-code-link { font-size: 14px; }
+}

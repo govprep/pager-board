@@ -33,7 +33,7 @@ function cacheStorage(stores: Map<string, Map<string, Response>>) {
 function worker(net: Net, stores = new Map<string, Map<string, Response>>()) {
   const handlers = new Map<string, ((e: any) => void)[]>();
   const asked: string[] = [];
-  const w = { net, stores, asked, kept: () => [...(stores.get("belterhub-offline-v1")?.keys() ?? [])].map((u) => u.slice(ORIGIN.length)).sort() };
+  const w = { net, kept: () => [...(stores.get("belterhub-offline-v1")?.keys() ?? [])].map((u) => u.slice(ORIGIN.length)).sort() };
   const scope: any = {
     location: new URL(`${ORIGIN}/sw.js`), caches: cacheStorage(stores),
     addEventListener: (type: string, fn: any) => handlers.set(type, [...(handlers.get(type) ?? []), fn]),
@@ -60,7 +60,7 @@ function worker(net: Net, stores = new Map<string, Map<string, Response>>()) {
     return settled as Promise<{ res?: Response; error?: unknown }> | undefined;
   }
   return {
-    ...w, set net(next: Net) { w.net = next; },
+    asked, kept: w.kept, get net() { return w.net; }, set net(next: Net) { w.net = next; },
     install: async () => { await fire("install"); await fire("activate"); },
     open: (path: string) => fire("fetch", { request: { url: ORIGIN + path, method: "GET", mode: "navigate" } }),
     get: (path: string, over: object = {}) => fire("fetch", { request: { url: new URL(path, ORIGIN).href, method: "GET", mode: "cors", ...over } }),

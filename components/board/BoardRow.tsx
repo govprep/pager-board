@@ -1,12 +1,18 @@
 import { splitAddress, typeClass, type Entry } from "@/lib/entries";
 import { googleMapsHref, openInMaps } from "@/lib/map-links";
 import { fmtTime as fmt, relativeAge } from "@/lib/time";
+import { isStoodDown } from "./board-view";
 import { fuelSuffix } from "./fuel";
 import { unitMatches } from "./job-search";
 import UnitBadge from "./UnitBadge";
 import { flashKey, type FlashKind } from "./use-flash";
 
-/** One job. At phone widths its cells become a card, placed by position. */
+/**
+ * One job. On a phone its cells become a card: type, place, time, then units.
+ *
+ * The roles are what a table row has anyway, restated because laying cells out as
+ * a card (display: grid) makes some browsers forget them.
+ */
 export default function BoardRow({
   entry,
   search,
@@ -17,15 +23,18 @@ export default function BoardRow({
   /** The current search, for highlighting the units it matches. */
   search: string;
   flashing: ReadonlyMap<string, FlashKind>;
-  onOpen: (entry: Entry) => void;
+  /** Left out where a card can't be opened: the saved board, with no connection. */
+  onOpen?: (entry: Entry) => void;
 }) {
   const { key, inc: i, units } = entry;
   const tc = typeClass(i.type);
   const { street, locality } = splitAddress(i.location);
   const flash = flashing.get(key);
-  const open = i.incidentNo ? () => onOpen(entry) : undefined;
+  const open = onOpen && i.incidentNo ? () => onOpen(entry) : undefined;
+  const stoodDown = isStoodDown(entry);
   return (
     <tr
+      role="row"
       className={`data-row${open ? " clickable" : ""}${
         flash === "arrived" || flash === "changed" ? ` ${flash}` : ""
       }`}
@@ -39,20 +48,21 @@ export default function BoardRow({
         open();
       } : undefined}
     >
-      <td>
-        {i.incidentNo
+      <td role="cell" className="c-inc">
+        {open
           ? <button className="inc-link" onClick={open} aria-label={`Open incident ${i.incidentNo}`}>{i.incidentNo}</button>
+          : i.incidentNo ? <span className="inc-text">{i.incidentNo}</span>
           : <span className="dim">—</span>}
       </td>
-      <td>
+      <td role="cell" className="c-time">
         <span className="time-cell">{fmt(i.receivedAt)}</span>
       </td>
-      <td>
+      <td role="cell" className="c-type">
         {i.type
           ? <span className={`type-tag ${tc}`} title={i.type}>{i.type.toUpperCase()}</span>
           : <span className="dim">—</span>}
       </td>
-      <td>
+      <td role="cell" className="c-fbi">
         {/* No dash placeholder here, unlike the other columns —
             this only applies to a small slice of jobs, and a
             "—" on every AFA/MVA/structure fire would just be
@@ -74,7 +84,7 @@ export default function BoardRow({
           </span>
         )}
       </td>
-      <td>
+      <td role="cell" className="c-units">
         <div className="cs-cell">
           {units.length > 0
             ? units.map(u => (
@@ -86,9 +96,12 @@ export default function BoardRow({
                 />
               ))
             : <span className="dim">—</span>}
+          {/* Said as well as drawn: on every badge at once, the red and the
+              strike-through are easy to take for decoration. */}
+          {stoodDown && <span className="stood-down">All stood down</span>}
         </div>
       </td>
-      <td>
+      <td role="cell" className={i.location || i.coords ? "c-addr" : "c-addr none"}>
         <div className="addr-cell">
           {/* Text and the Maps chip are siblings so the chip is
               a fixed-size block rather than another wrapping

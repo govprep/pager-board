@@ -5,7 +5,7 @@ import type { Incident } from "@/lib/types";
 import { mergeEntries } from "@/lib/entries";
 
 // How long a flash stays on: three 1.12s blinks. Kept in step with the
-// `unit-added-pulse` / `row-new-pulse` animations in globals.css — the class is
+// `unit-added-pulse` / `row-new-pulse` animations in app/styles/board.css — the class is
 // dropped on a timer rather than on animationend so it still clears for someone
 // whose reduced-motion setting has turned the animation down.
 const FLASH_MS = 3360;
@@ -28,7 +28,7 @@ export function flashKey(incidentKey: string, unit: string): string {
   return `${incidentKey} ${unit}`;
 }
 
-// Named for the class each one puts on the element (see globals.css):
+// Named for the class each one puts on the element (see board.css):
 //   "arrived" — a job paged just now, flashing as a whole row.
 //   "changed" — a job already on the board whose details have moved under it: a
 //     re-type, a fuller or corrected address, a resource added or stood down.
@@ -77,7 +77,7 @@ export function useFlash(
   // sits in a list nobody may be looking at.
   //
   // A resource that has just been added flashes too, but *counter* to its row:
-  // lit while the row is dark and dark while the row is lit (see globals.css). A
+  // lit while the row is dark and dark while the row is lit (see board.css). A
   // badge blinking in step with its row would just be part of the wash, and on a
   // job already running six appliances the whole question is which one joined.
   //

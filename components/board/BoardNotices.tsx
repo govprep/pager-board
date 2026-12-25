@@ -1,20 +1,56 @@
-import type { OpenNotice } from "./open-job";
+"use client";
 
-/** Failed reads of the board, each with its way out. */
+import { useEffect, useState } from "react";
+import type { OpenNotice } from "./open-job";
+import { lastUpdated } from "./saved-board";
+
+function useOnline(): boolean {
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    const read = () => setOnline(navigator.onLine !== false);
+    read();
+    window.addEventListener("online", read);
+    window.addEventListener("offline", read);
+    return () => {
+      window.removeEventListener("online", read);
+      window.removeEventListener("offline", read);
+    };
+  }, []);
+  return online;
+}
+
+/**
+ * Failed reads of the board, each with its way out. Jobs still on screen after one
+ * are as old as the last read that worked, so that is said with it.
+ */
 export function FeedErrors({
   feedError,
+  updatedAt,
   onRefresh,
   searchError,
   onRetrySearch,
 }: {
   feedError: string;
+  /** When the board was last read successfully; 0 is never. */
+  updatedAt: number;
   onRefresh: () => void;
   searchError: boolean;
   onRetrySearch: () => void;
 }) {
+  const online = useOnline();
   return (
     <>
-      {feedError && <div className="feed-error" role="alert">{feedError} <button className="chip" onClick={onRefresh}>Retry</button></div>}
+      {!online ? (
+        <div className="feed-error" role="alert">
+          <strong>Offline{updatedAt ? `, last updated ${lastUpdated(updatedAt)}` : ""}</strong>
+          New jobs won&apos;t show until you&apos;re connected.
+        </div>
+      ) : feedError && (
+        <div className="feed-error" role="alert">
+          {feedError}{updatedAt ? ` Last updated ${lastUpdated(updatedAt)}.` : ""}
+          <button className="chip" onClick={onRefresh}>Retry</button>
+        </div>
+      )}
       {searchError && <div className="feed-error" role="alert">Couldn't search all incidents. <button className="chip" onClick={onRetrySearch}>Retry search</button></div>}
     </>
   );

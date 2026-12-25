@@ -8,6 +8,7 @@ import { isBlockedIncident } from "@/lib/blocked-incidents";
 import { mergeById } from "@/lib/entries";
 import type { LiveState } from "@/components/LiveDot";
 import { PAGE_SIZE, fetchPage, type GetToken } from "./api";
+import { saveBoard } from "./saved-board";
 import { LiveLog, admitLiveRow, applyEvents, patchKnown, type LiveEvent } from "./live-rows";
 
 // How long to wait before re-reading the board after a change that can't be
@@ -30,6 +31,9 @@ export function useBoardData(getToken: GetToken) {
   const [loading, setLoading] = useState(true);
   const [feedError, setFeedError] = useState("");
   const [pageError, setPageError] = useState(false);
+  // When the server was last read successfully; 0 is never. What the board says
+  // its age is, whenever it can't be sure of being current.
+  const [updatedAt, setUpdatedAt] = useState(0);
   const refreshSequence = useRef(0);
   // Whether the Realtime socket is joined. When it isn't, the board is running on
   // the 30s heartbeat below, and the topbar says so rather than leaving a stalled
@@ -61,6 +65,13 @@ export function useBoardData(getToken: GetToken) {
   useEffect(() => { incidentsRef.current = incidents; }, [incidents]);
   useEffect(() => { hasMoreRef.current = hasMore; }, [hasMore]);
 
+  // Keep a copy for opening without a connection. On each good read, not on each
+  // change: the age it is shown with has to be one the server vouched for.
+  useEffect(() => {
+    if (updatedAt) saveBoard(incidents, updatedAt);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [updatedAt]);
+
   const subscribe = useCallback((listener: (event: LiveEvent) => void) => {
     listeners.current.add(listener);
     return () => { listeners.current.delete(listener); };
@@ -86,6 +97,7 @@ export function useBoardData(getToken: GetToken) {
     // An older HTTP snapshot must not overwrite a newer live update.
     if (revision !== liveLog.revision) { scheduleRefresh(); return; }
     setRefreshes((n) => n + 1);
+    setUpdatedAt(Date.now());
     if (page.length < PAGE_SIZE) {
       setIncidents(page);
       setHasMore(false);
@@ -206,6 +218,7 @@ export function useBoardData(getToken: GetToken) {
     document.addEventListener("visibilitychange", onVisible);
     document.addEventListener("visibilitychange", onReturn);
     window.addEventListener("focus", onVisible);
+    window.addEventListener("online", onVisible);
     window.addEventListener("pageshow", onVisible);
 
     return () => {
@@ -219,13 +232,14 @@ export function useBoardData(getToken: GetToken) {
       document.removeEventListener("visibilitychange", onVisible);
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("focus", onVisible);
+      window.removeEventListener("online", onVisible);
       window.removeEventListener("pageshow", onVisible);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return {
-    incidents, loading, feedError, live, refresh,
+    incidents, loading, feedError, updatedAt, live, refresh,
     hasMore, loadingMore, pageError, loadMore,
     pagedInRef, subscribe, liveLog, patchLoaded, refreshes, gaps,
   };
