@@ -125,7 +125,7 @@ test.describe("contract: test alert (client)", () => {
     });
   });
 
-  test.fixme("the test alert button queues one test delivery for this device", async ({ page }) => {
+  test("the test alert button queues one test delivery for this device", async ({ page }) => {
     await signIn(page);
     await expect(openJob(page, "26-900001")).toBeVisible();
     const alerts = page.getByRole("button", { name: /alerts/i }).first();
