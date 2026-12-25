@@ -23,7 +23,7 @@ const FLASH_MS = 3360;
 // What has just changed, and the ways the map says so.
 export function useNewJobs(
   entries: Entry[],
-  loading: boolean,
+  loaded: boolean,
   { selectedRef, autoCardRef, openCard }: JobCardState,
   chime: () => void,
 ) {
@@ -49,7 +49,7 @@ export function useNewJobs(
     // Not until the first page has landed. The baseline was otherwise taken on
     // the render before it — an empty map — so every recent job on that page
     // announced itself, and a refresh always "found" the last few calls.
-    if (loading) return;
+    if (!loaded) return;
 
     // What each job had last pass, so both kinds of change can be read off one
     // comparison: a job that wasn't there at all, and a resource joining one
@@ -102,7 +102,7 @@ export function useNewJobs(
     const open = selectedRef.current;
     const theirs = open !== null && !autoCardRef.current && entries.some((e) => e.key === open);
     if (newest && !theirs) openCard(newest.key, true);
-  }, [entries, loading, openCard, chime, selectedRef, autoCardRef]);
+  }, [entries, loaded, openCard, chime, selectedRef, autoCardRef]);
 
   // Badge timers outlive a refresh but must not outlive the map.
   useEffect(() => {

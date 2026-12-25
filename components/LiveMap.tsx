@@ -59,11 +59,11 @@ export default function LiveMap({
   const { hours, weatherMode } = settings;
   const weather = useFireWeather(tokenRef, demo);
   const { weatherStale, weatherError, loadWeather, selectedWeather, selectWeather } = weather;
-  const { incidents, now, live, loading, feedError, load } = useIncidentFeed(tokenRef, hours, demo);
+  const { incidents, now, live, loading, loaded, feedError, load } = useIncidentFeed(tokenRef, hours, demo);
   const { entries, placed, placedRef } = usePlacedJobs(incidents, hours, now, token);
   const card = useJobCard();
   const { selectedKey, autoCard, keepCard, closeCard } = card;
-  const { toasts, freshKeys, joinedUnits } = useNewJobs(entries, loading, card, settings.chime);
+  const { toasts, freshKeys, joinedUnits } = useNewJobs(entries, loaded, card, settings.chime);
   const { mapFailed, focusJob, fitAll, refit } = useMapbox({
     token, container, settings, weather, card, placed, placedRef, now, freshKeys,
   });

@@ -32,6 +32,8 @@ export function useIncidentFeed(
   const [now, setNow] = useState(() => Date.now());
   const [live, setLive] = useState<LiveState>("connecting");
   const [loading, setLoading] = useState(true);
+  // Whether a read has ever succeeded — unlike `loading`, not satisfied by failing.
+  const [loaded, setLoaded] = useState(false);
   const [feedError, setFeedError] = useState("");
   const loadSequence = useRef(0);
   // The window is read inside a subscription that must only ever be built once,
@@ -90,6 +92,7 @@ export function useIncidentFeed(
     if (sequence !== loadSequence.current) return;
     setFeedError("");
     setLoading(false);
+    setLoaded(true);
     // Folded into what's held rather than replacing it: a Realtime row that
     // landed while this was in flight is newer than anything the fetch saw.
     setIncidents((prev) => dropOldRows(mergeById(prev, all), Date.now()));
@@ -159,5 +162,5 @@ export function useIncidentFeed(
     };
   }, [demo, load]);
 
-  return { incidents, now, live, loading, feedError, load };
+  return { incidents, now, live, loading, loaded, feedError, load };
 }
