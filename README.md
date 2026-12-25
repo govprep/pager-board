@@ -61,7 +61,7 @@ saw it.
 | source | transport | on the board? |
 |---|---|---|
 | your PagerMon (`PAGERMON_URL`) | REST, authenticated, `id` cursor | yes |
-| rfspager.app | HTML scrape, 90s | yes |
+| rfspager.app | public API: live stream, message feed for gaps | yes |
 | pocsag.net | PagerMon Socket.IO, live | yes |
 | pager.forcequit.xyz | PagerMon REST, 60s, through a SOCKS proxy | only with `FEEDER_PROXY_FORCEQUIT` set — see below |
 | pager-feed.net | PagerMon Socket.IO, live | yes |
@@ -353,11 +353,11 @@ cutover. Nothing here uses Supabase Auth, Storage or Edge Functions, and
 environment variables. Device enrolment survives, because the credential is a
 row in `member_devices` rather than anything Supabase issues.
 
-Poll intervals turned out to matter far less than they look. rfspager is first
-for 3% of jobs and dropping it entirely would have delayed just 24 of 1,306
-(median 0s), so it stays at 90s rather than leaning harder on someone else's
-page; `RFSPAGER_POLL_MS` is there if that changes. PagerMon is self-hosted, so
-it went to 15s (`PAGERMON_POLL_MS`) — cheap, and it only ever matters for the
+Poll intervals turned out to matter far less than they look. rfspager, when it
+was scraped every 90s, was first for 3% of jobs, and dropping it entirely would
+have delayed just 24 of 1,306 (median 0s). It is a live stream since December
+2026, which its API asks for in place of polling. PagerMon is self-hosted, so it
+went to 15s (`PAGERMON_POLL_MS`) — cheap, and it only ever matters for the
 pages no live socket hears at all.
 
 ## A job that changes after it alerts
@@ -709,7 +709,7 @@ feeder/
     pagermon.ts         your private PagerMon, over the authenticated REST API
     pagermon-live.ts    ** the PagerMon Socket.IO client every public host shares **
     public-pagermon.ts  ** the table of public hosts — add/remove one here **
-    rfspager.ts         rfspager.app HTML scraper
+    rfspager.ts         rfspager.app public API: live stream + feed
     telegram.ts         a Telegram group
 ```
 

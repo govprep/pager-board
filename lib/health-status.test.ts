@@ -6,7 +6,7 @@ import {
 } from "./health-status";
 import { SILENCE_MS } from "../feeder/sources/pagermon-live";
 import { DEFAULT_POLL_MS as API_POLL } from "../feeder/sources/pagermon-api";
-import { DEFAULT_POLL_MS as RFS_POLL } from "../feeder/sources/rfspager";
+import { RETRY_MAX_MS as RFS_POLL } from "../feeder/sources/rfspager";
 import { DEFAULT_POLL_MS as OWN_POLL } from "../feeder/sources/pagermon";
 import { TG_BACKOFF_BASE_MS } from "../feeder/sources/telegram";
 

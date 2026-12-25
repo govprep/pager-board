@@ -67,7 +67,7 @@ export const FEEDER_STALE_MS = 3 * MIN;
 export const SOURCE_RULES: Record<string, { label: string; failAfterMs: number; quietAfterMs: number }> = {
   // Polls every 15 s: 20 misses.
   pagermon: { label: "Own PagerMon", failAfterMs: 5 * MIN, quietAfterMs: 2 * HOUR },
-  // Polls every 90 s: 6 misses.
+  // A stream reopened every 30 s; after a fault, tries are at most 90 s apart.
   rfspager: { label: "rfspager.app", failAfterMs: 10 * MIN, quietAfterMs: 2 * HOUR },
   // Sockets redial at most every 30 s and are checked every 60 s.
   pocsag: { label: "pocsag.net", failAfterMs: 10 * MIN, quietAfterMs: 2 * HOUR },

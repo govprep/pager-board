@@ -16,7 +16,8 @@ test.describe("board", () => {
     await openJob(page, "26-900001").click();
     const card = page.getByRole("dialog", { name: "Incident 26-900001" });
     await expect(card).toBeVisible();
-    await expect(card.getByText("STGUNDA1", { exact: true })).toBeVisible();
+    // The messages, once loaded, name the unit too.
+    await expect(card.getByRole("tabpanel", { name: "Details" }).getByText("STGUNDA1", { exact: true })).toBeVisible();
     await card.getByRole("tab", { name: /Messages/ }).click();
     await expect(card.getByText(/2 STBYWON7 - 26-900001/)).toBeVisible();
     await card.getByRole("button", { name: "Close" }).click();

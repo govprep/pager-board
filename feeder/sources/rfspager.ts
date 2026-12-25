@@ -1,8 +1,32 @@
 import type { PostFn, PagerLine } from "../poster";
 import { passesBoardFilter } from "../../lib/filter";
-import { newestPage, recordError, recordMessage, recordOk } from "../health";
+import { cleanError, newestPage, recordError, recordMessage, recordOk } from "../health";
 
-const PAGE_URL = "https://rfspager.app/pager";
+// rfspager.app through its public API (https://rfspager.app/docs): no key, and
+// it asks to be read from the live stream rather than by polling. It used to be
+// scraped from the page's table, which a redesign in December 2026 took away.
+//
+// The stream has no ids and replays nothing, so the message feed fills in what
+// was missed: at startup, and after every reconnect. That is often: the docs
+// promise a comment every 30 s to keep the connection open, but what their server
+// does (December 2026) is send none and close it at 30 s exactly. So a stream
+// ending after a while is routine, and only one that won't start is a fault.
+
+const API = "https://rfspager.app/api/public";
+const HEADERS = { "User-Agent": "pager-client/1.0" };
+const PER_PAGE = 100;
+/** Plenty for the second between two connections, which is nearly every read. */
+const FIRST_PAGE = 25;
+/** About four hours of messages. A longer outage isn't news any more. */
+const MAX_PAGES = 5;
+const FEED_TIMEOUT_MS = 20_000;
+/** Longer than their keepalive, should it ever come. */
+const IDLE_MS = 75_000;
+const RETRY_MIN_MS = 5_000;
+export const RETRY_MAX_MS = 90_000;
+/** A stream that lasted this long ended as they all do: go straight back. */
+export const ROUTINE_MS = 20_000;
+const ROUTINE_WAIT_MS = 1_000;
 
 // On startup the whole page is "new" to us. Everything is recorded in the raw
 // feed, but only this many board-worthy lines are allowed onto the board —
@@ -10,10 +34,49 @@ const PAGE_URL = "https://rfspager.app/pager";
 // on the page.
 const SEED_BOARD_LIMIT = 30;
 
+export interface RfsMessage {
+  id: number;
+  address?: string | null;
+  message?: string | null;
+  created_at?: string | null;
+  capcode_alias?: string | null;
+  agency_name?: string | null;
+}
+
+// "25 December 2026 18:06:01 ", which some receivers leave on the line.
+const DATE_PREFIX_RE = /^(\d{1,2})\s+(\w+)\s+(\d{4})\s+(\d{2}:\d{2}:\d{2})\s+/;
+/** The prefix is decoded off the air, so it can be a valid date and still wrong. */
+const PREFIX_TRUST_MS = 15 * 60_000;
+// One receiver ends its lines with its signal strength, sometimes garbled. Left
+// on, "RSSI:" makes the parser read the page as the "KEY: value" layout and lose
+// the job in it.
+const RSSI_RE = /\s*\bRSSI\b.*$/i;
+
+/** One message as a line for the feeder, or null if it has no text. */
+export function toLine(m: RfsMessage): PagerLine | null {
+  const text = (m.message ?? "").trim().replace(RSSI_RE, "");
+  const raw = text.replace(DATE_PREFIX_RE, "").trim();
+  if (!raw) return null;
+  const heard = Date.parse(m.created_at ?? "");
+  // When the page was sent is better than when it was decoded, if believable.
+  const p = text.match(DATE_PREFIX_RE);
+  const sent = p ? Date.parse(`${p[2]} ${p[1]} ${p[3]} ${p[4]}`) : NaN;
+  const at = Math.abs(sent - heard) <= PREFIX_TRUST_MS ? sent : heard;
+  const ok = Number.isFinite(at);
+  return {
+    raw,
+    receivedAt: ok ? new Date(at).toISOString() : undefined,
+    // Without a time it is recorded, but stamping it now() would scramble the board.
+    boardEligible: ok,
+    capcode: m.address ?? null,
+    agency: m.agency_name ?? null,
+    origin: m.capcode_alias ?? null,
+  };
+}
+
 /**
  * Bar everything past the first `SEED_BOARD_LIMIT` board-worthy lines from the
- * board. Junk doesn't count against the budget, so the board seeds with the
- * same 30 incidents it always did — the rest is still recorded raw.
+ * board, given newest first. Junk doesn't count against the budget.
  */
 function capBoardSeed(items: PagerLine[]): PagerLine[] {
   let budget = SEED_BOARD_LIMIT;
@@ -26,166 +89,158 @@ function capBoardSeed(items: PagerLine[]): PagerLine[] {
     return { ...item, boardEligible: false };
   });
 }
-const seen = new Set<string>();
 
-/**
- * The page lists history, so it always has rows. None means the site's layout
- * has changed and we can no longer read it, which HTTP 200 would hide.
- */
-function recordPage(items: PagerLine[]): void {
-  if (items.length) recordOk("rfspager");
-  else recordError("rfspager", "the page loaded but no pager rows were found on it");
+const isMessage = (m: unknown): m is RfsMessage => Number.isFinite((m as RfsMessage | null)?.id);
+
+/** A page of the feed, newest first; the newest page unless told where to start. */
+export async function fetchMessages(before?: RfsMessage, perPage = PER_PAGE): Promise<{ messages: RfsMessage[]; more: boolean }> {
+  const params = new URLSearchParams({ per_page: String(perPage) });
+  if (before?.created_at) {
+    params.set("before_created_at", before.created_at);
+    params.set("before_id", String(before.id));
+  }
+  const res = await fetch(`${API}/messages?${params}`, { headers: HEADERS, signal: AbortSignal.timeout(FEED_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body = await res.json() as { data?: unknown; has_more?: unknown } | null;
+  // Always has history, so nothing readable means the API has changed under us.
+  const messages = Array.isArray(body?.data) ? body.data.filter(isMessage) : [];
+  if (!messages.length) throw new Error("the message feed had no messages we could read");
+  return { messages, more: body?.has_more === true };
+}
+
+/** Splits a Server-Sent Events body into its messages, whatever the chunks. */
+export function sseReader(onData: (data: string) => void): (chunk: string) => void {
+  let held = "";
+  return (chunk) => {
+    held = (held + chunk).replace(/\r\n/g, "\n");
+    const events = held.split("\n\n");
+    held = events.pop() ?? "";
+    for (const event of events) {
+      const data = event.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart());
+      if (data.length) onData(data.join("\n"));
+    }
+  };
+}
+
+export function makeRfsPager(post: PostFn) {
+  const seen = new Set<number>();
+  /** Everything up to this id has been read. */
+  let mark = 0;
+  /** Messages may have gone by unseen since `mark`. */
+  let behind = true;
+  let filling: Promise<void> | null = null;
+  let connected = false; // for the log: said once, and again after a fault
+
+  /** Hand on the ones not seen before; given newest first, posted oldest first. */
+  async function take(messages: RfsMessage[], seeding = false): Promise<void> {
+    const fresh = messages.filter((m) => !seen.has(m.id));
+    for (const m of fresh) seen.add(m.id);
+    for (const id of seen) {
+      if (seen.size <= 5_000) break;
+      seen.delete(id);
+    }
+    const lines = fresh.map(toLine).filter((l): l is PagerLine => l !== null);
+    if (!lines.length) return;
+    recordMessage("rfspager", lines.length, newestPage(lines));
+    await post((seeding ? capBoardSeed(lines) : lines).reverse(), "rfspager");
+  }
+
+  /** Read back from the newest message to the last one known. */
+  async function readBack(): Promise<void> {
+    const seeding = mark === 0;
+    const found: RfsMessage[] = [];
+    for (let page = 1; page <= (seeding ? 1 : MAX_PAGES); page++) {
+      const { messages, more } = await fetchMessages(found[found.length - 1], seeding || page > 1 ? PER_PAGE : FIRST_PAGE);
+      found.push(...messages);
+      if (!more || messages.some((m) => m.id <= mark)) break;
+    }
+    const missed = found.filter((m) => m.id > mark);
+    mark = Math.max(mark, ...found.map((m) => m.id));
+    behind = false;
+    recordOk("rfspager");
+    if (seeding) console.log(`[rfspager] seeded with ${missed.length} message(s)`);
+    await take(missed, seeding);
+  }
+
+  function fillGap(): Promise<void> {
+    return filling ??= readBack()
+      .catch((err) => {
+        recordError("rfspager", err);
+        console.error("[rfspager] message feed:", cleanError(err));
+      })
+      .finally(() => { filling = null; });
+  }
+
+  function onEvent(data: string): void {
+    let m: unknown;
+    try { m = JSON.parse(data); } catch { return; }
+    if (!isMessage(m)) return;
+    if (!behind) mark = Math.max(mark, m.id);
+    // Not awaited: a slow database must not make the stream look idle.
+    take([m]).catch((err) => console.error("[rfspager]", cleanError(err)));
+  }
+
+  /** Hold the stream open until it ends or goes quiet, either of which throws. */
+  async function listen(): Promise<never> {
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const alive = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(new Error("the live stream went quiet")), IDLE_MS);
+    };
+    alive();
+    try {
+      const res = await fetch(`${API}/events`, { headers: { ...HEADERS, Accept: "text/event-stream" }, signal: controller.signal });
+      if (!res.ok || !res.body) throw new Error(`live stream: HTTP ${res.status}`);
+      if (!connected) console.log("[rfspager] live stream connected");
+      connected = true;
+      const read = sseReader(onEvent);
+      const decoder = new TextDecoder();
+      // Only once connected, or what arrives in between is lost.
+      behind = true;
+      void fillGap();
+      const body = res.body.getReader();
+      for (;;) {
+        const { done, value: chunk } = await body.read();
+        if (done) break;
+        alive();
+        recordOk("rfspager");
+        read(decoder.decode(chunk, { stream: true }));
+        if (behind) void fillGap(); // the last attempt failed
+      }
+      throw new Error("the live stream closed");
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
+  }
+
+  /** Listen once; how long to wait before the next time. `tries`: faults so far. */
+  async function once(tries: number): Promise<{ wait: number; tries: number }> {
+    const started = Date.now();
+    try {
+      return await listen();
+    } catch (err) {
+      if (Date.now() - started >= ROUTINE_MS) return { wait: ROUTINE_WAIT_MS, tries: 0 };
+      const wait = Math.min(RETRY_MIN_MS * 2 ** tries, RETRY_MAX_MS);
+      connected = false;
+      recordError("rfspager", err, Date.now() + wait);
+      console.warn(`[rfspager] ${cleanError(err)}; reconnecting in ${wait / 1000}s`);
+      // Without the stream this is a slow poll, so pages still get through.
+      behind = true;
+      await fillGap();
+      return { wait, tries: tries + 1 };
+    }
+  }
+
+  return { listen, fillGap, once };
 }
 
 export async function pollRfsPager(post: PostFn): Promise<void> {
-  try {
-    const res = await fetch(PAGE_URL, { headers: BROWSER_HEADERS });
-    if (res.ok) {
-      const items = extractFromHtml(await res.text());
-      recordPage(items);
-      recordMessage("rfspager", items.length, newestPage(items));
-      items.forEach((item) => seen.add(item.raw));
-      if (items.length) await post(capBoardSeed(items), "rfspager");
-      console.log(`[rfspager] cursor seeded with ${seen.size} existing message(s), posted ${items.length}`);
-    } else {
-      recordError("rfspager", `HTTP ${res.status}`);
-    }
-  } catch (err) {
-    recordError("rfspager", err);
-    // non-fatal — worst case we re-post on first tick
+  const source = makeRfsPager(post);
+  for (let tries = 0; ;) {
+    const next = await source.once(tries);
+    tries = next.tries;
+    await new Promise((r) => setTimeout(r, next.wait));
   }
-
-  async function tick() {
-    try {
-      const res = await fetch(PAGE_URL, { headers: BROWSER_HEADERS });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-      const items = extractFromHtml(await res.text());
-      recordPage(items);
-      const fresh = items.filter((item) => !seen.has(item.raw));
-      fresh.forEach((item) => seen.add(item.raw));
-
-      if (seen.size > 2000) {
-        const oldest = [...seen].slice(0, 500);
-        oldest.forEach((k) => seen.delete(k));
-      }
-
-      if (fresh.length) {
-        recordMessage("rfspager", fresh.length);
-        await post(fresh, "rfspager");
-      }
-    } catch (err) {
-      recordError("rfspager", err);
-      console.error("[rfspager]", err instanceof Error ? err.message : err);
-    }
-  }
-
-  tick();
-  setInterval(tick, pollMs());
-}
-
-// Left at 90s deliberately. This is someone else's page being scraped, and the
-// measurements don't justify leaning on it harder: over a week it was the first
-// source to reach us for 3% of jobs, and dropping it altogether would have
-// delayed only 24 of 1306 jobs (median 0s) while losing 24 outright. Its value
-// is coverage of the pages nothing else hears, not speed — and those it will
-// carry whether we ask every 45s or every 90s.
-//
-// RFSPAGER_POLL_MS is here for the case that changes, with a 30s floor so a
-// typo can't turn the scraper into a hammer.
-export const DEFAULT_POLL_MS = 90_000;
-
-function pollMs(): number {
-  const raw = Number(process.env.RFSPAGER_POLL_MS);
-  return Number.isFinite(raw) && raw >= 30_000 ? raw : DEFAULT_POLL_MS;
-}
-
-const BROWSER_HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-  "Accept-Language": "en-AU,en;q=0.9",
-};
-
-// Legacy in-message prefix, e.g. "15 June 2026 20:43:26 ". Older rows still
-// carry it; newer ones don't (the time moved to the row's first column).
-const DATE_PREFIX_RE = /^(\d{1,2})\s+(\w+)\s+(\d{4})\s+(\d{2}:\d{2}:\d{2})\s+/;
-
-function parseDatePrefix(prefix: string): string | undefined {
-  const m = prefix.match(DATE_PREFIX_RE);
-  if (!m) return undefined;
-  // "June 15 2026 20:43:26" is parsed reliably by V8
-  const d = new Date(`${m[2]} ${m[1]} ${m[3]} ${m[4]}`);
-  return isNaN(d.getTime()) ? undefined : d.toISOString();
-}
-
-// Each row's first <td> holds the canonical local time, "2026-06-28 09:45".
-const ROW_TIME_RE = /<td[^>]*>\s*(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})(?::(\d{2}))?\s*<\/td>/i;
-
-function parseRowTime(rowHtml: string): string | undefined {
-  const m = rowHtml.match(ROW_TIME_RE);
-  if (!m) return undefined;
-  // Build from parts as local time, matching parseDatePrefix's interpretation.
-  const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], m[6] ? +m[6] : 0);
-  return isNaN(d.getTime()) ? undefined : d.toISOString();
-}
-
-/** Strip tags and decode entities from a table cell. */
-function cellText(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-// Each row's <td>s are: Date Time | Capcode | Agency | Brigade. The message
-// itself lives in the <th scope="row">. The three metadata columns are what
-// gives /raw a real origin ("0010744", "Lower Hunter",
-// "Williamtown/Salt Ash Brigade") instead of a bare station code.
-function rowCells(rowHtml: string): string[] {
-  return [...rowHtml.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => cellText(m[1]));
-}
-
-function extractFromHtml(html: string): PagerLine[] {
-  const rows = [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)];
-  const lines: PagerLine[] = [];
-
-  for (const row of rows) {
-    const thMatch = row[1].match(/<th\s[^>]*scope=["']row["'][^>]*>([\s\S]*?)<\/th>/i);
-    if (!thMatch) continue;
-
-    const inner = thMatch[1]
-      .replace(/<div[^>]*class="[^"]*md:hidden[^"]*"[^>]*>[\s\S]*?<\/div>/i, "")
-      .replace(/<[^>]+>/g, "")
-      .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-      .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-      .trim();
-
-    // Prefer the legacy in-message prefix (older rows); fall back to the row's
-    // first <td>, where rfspager.app now puts the time for new-format rows.
-    const receivedAt = parseDatePrefix(inner) ?? parseRowTime(row[0]);
-    const raw = inner.replace(DATE_PREFIX_RE, "").trim();
-    if (!raw) continue;
-
-    // [0] is the timestamp we already parsed above; the rest is the origin.
-    const [, capcode, agency, origin] = rowCells(row[0]);
-
-    // Every line goes through — the board filter now lives in poster.ts so the
-    // raw feed sees what the board rejects. A row with no usable time still
-    // gets recorded, but is barred from the board: stamping it now() would
-    // scramble the ordering.
-    lines.push({
-      raw,
-      receivedAt,
-      boardEligible: receivedAt != null,
-      capcode,
-      agency,
-      origin,
-    });
-  }
-
-  return lines;
 }

@@ -6,7 +6,7 @@
  *
  * Sources enabled based on env vars present in .env.local:
  *   PAGERMON_URL  → your PagerMon REST API
- *   (always)      → rfspager.app HTML scraper
+ *   (always)      → rfspager.app public API
  *   (always)      → the public PagerMon instances in sources/public-pagermon.ts
  *                   (pocsag.net, pager.forcequit.xyz, pager-feed.net) over
  *                   Socket.IO — each silently skips if unreachable

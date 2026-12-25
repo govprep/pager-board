@@ -28,9 +28,12 @@ test.describe("security headers", () => {
       });
       const send = fetch("https://evil.example/", { mode: "no-cors" }).then(() => false, () => true);
       const inline = document.createElement("script");
-      inline.textContent = "try { new Function('return 1')(); window.__evaluated = true; } catch {}";
+      // In a timer: the browser lets anything run directly by evaluate() use eval,
+      // whatever the page's policy says.
+      inline.textContent = "window.__eval = new Promise((r) => setTimeout(() => { try { new Function('return 1')(); r('ran'); } catch { r('blocked'); } }))";
       document.head.append(inline);
-      return { script: await script, send: await send, eval: !("__evaluated" in window) };
+      const evaluated = await (window as unknown as { __eval: Promise<string> }).__eval;
+      return { script: await script, send: await send, eval: evaluated === "blocked" };
     });
     expect(blocked).toEqual({ script: true, send: true, eval: true });
     // The script and the fetch. The eval is caught, so it may not be logged.
