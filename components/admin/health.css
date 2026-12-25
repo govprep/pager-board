@@ -1,0 +1,44 @@
+/* Feeder health on the admin page. Single column at every width. */
+.health { display: grid; gap: 12px; font-size: 14px; line-height: 1.45; }
+.health h2 { font-size: 18px; }
+.health h3 { margin-top: 8px; font-size: 14px; color: var(--text-2); }
+.health p { overflow-wrap: anywhere; }
+
+.health-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.health-refresh {
+  min-height: 44px; min-width: 96px; padding: 0 14px;
+  border: 1px solid var(--border-2); border-radius: 8px; font-size: 14px;
+}
+.health-refresh:disabled { color: var(--text-2); cursor: default; }
+
+.health-note { color: var(--text-2); }
+.health-error { padding: 10px 12px; border: 1px solid var(--badge-stopped-border); border-radius: 8px; color: var(--badge-stopped-text); }
+
+.health-overall {
+  display: flex; align-items: flex-start; gap: 10px; padding: 14px 12px;
+  border: 1px solid var(--border-2); border-left-width: 4px; border-radius: 8px;
+  background: var(--surface); font-size: 16px; font-weight: 600;
+}
+.health-overall.is-ok { border-left-color: var(--live); }
+.health-overall.is-warning { border-left-color: var(--live-down); }
+.health-overall.is-down { border-left-color: var(--badge-stopped-border); }
+.health-icon { flex: none; width: 1.2em; text-align: center; }
+
+.health-list { display: grid; gap: 8px; list-style: none; }
+.health-problem, .health-source {
+  padding: 10px 12px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--surface);
+}
+.health-problem { border-color: var(--badge-stopped-border); }
+.health-problem p, .health-source p { color: var(--text-2); }
+.health-source { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+.health-source p { grid-column: 1 / -1; }
+.health-name { font-weight: 600; overflow-wrap: anywhere; }
+.health-status { font-weight: 600; white-space: nowrap; color: var(--text-2); }
+.health-status.is-ok { color: var(--live); }
+.health-status.is-failing { color: var(--badge-stopped-text); }
+.health-status.is-stale { color: var(--live-down); }
+
+.health-push { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.health-push div { padding: 10px 12px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--surface); }
+.health-push dt { font-size: 12px; color: var(--text-2); }
+.health-push dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }

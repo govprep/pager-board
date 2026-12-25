@@ -1,5 +1,6 @@
 import type { PostFn, PagerLine } from "../poster";
 import { passesBoardFilter } from "../../lib/filter";
+import { newestPage, recordError, recordMessage, recordOk } from "../health";
 
 const PAGE_URL = "https://rfspager.app/pager";
 
@@ -27,16 +28,30 @@ function capBoardSeed(items: PagerLine[]): PagerLine[] {
 }
 const seen = new Set<string>();
 
+/**
+ * The page lists history, so it always has rows. None means the site's layout
+ * has changed and we can no longer read it, which HTTP 200 would hide.
+ */
+function recordPage(items: PagerLine[]): void {
+  if (items.length) recordOk("rfspager");
+  else recordError("rfspager", "the page loaded but no pager rows were found on it");
+}
+
 export async function pollRfsPager(post: PostFn): Promise<void> {
   try {
     const res = await fetch(PAGE_URL, { headers: BROWSER_HEADERS });
     if (res.ok) {
       const items = extractFromHtml(await res.text());
+      recordPage(items);
+      recordMessage("rfspager", items.length, newestPage(items));
       items.forEach((item) => seen.add(item.raw));
       if (items.length) await post(capBoardSeed(items), "rfspager");
       console.log(`[rfspager] cursor seeded with ${seen.size} existing message(s), posted ${items.length}`);
+    } else {
+      recordError("rfspager", `HTTP ${res.status}`);
     }
-  } catch {
+  } catch (err) {
+    recordError("rfspager", err);
     // non-fatal — worst case we re-post on first tick
   }
 
@@ -46,6 +61,7 @@ export async function pollRfsPager(post: PostFn): Promise<void> {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       const items = extractFromHtml(await res.text());
+      recordPage(items);
       const fresh = items.filter((item) => !seen.has(item.raw));
       fresh.forEach((item) => seen.add(item.raw));
 
@@ -54,8 +70,12 @@ export async function pollRfsPager(post: PostFn): Promise<void> {
         oldest.forEach((k) => seen.delete(k));
       }
 
-      if (fresh.length) await post(fresh, "rfspager");
+      if (fresh.length) {
+        recordMessage("rfspager", fresh.length);
+        await post(fresh, "rfspager");
+      }
     } catch (err) {
+      recordError("rfspager", err);
       console.error("[rfspager]", err instanceof Error ? err.message : err);
     }
   }
@@ -73,7 +93,7 @@ export async function pollRfsPager(post: PostFn): Promise<void> {
 //
 // RFSPAGER_POLL_MS is here for the case that changes, with a 30s floor so a
 // typo can't turn the scraper into a hammer.
-const DEFAULT_POLL_MS = 90_000;
+export const DEFAULT_POLL_MS = 90_000;
 
 function pollMs(): number {
   const raw = Number(process.env.RFSPAGER_POLL_MS);

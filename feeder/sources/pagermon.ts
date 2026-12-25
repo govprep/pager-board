@@ -1,5 +1,6 @@
 import type { PostFn, PagerLine } from "../poster";
 import { passesBoardFilter } from "../../lib/filter";
+import { newestPage, recordError, recordMessage, recordOff, recordOk } from "../health";
 
 interface PagerMonMessage {
   id: number;
@@ -64,9 +65,13 @@ async function getMessages(
   const res = await fetch(`${base}/api/messages?${params}`, {
     headers: { Accept: "application/json", Cookie: sessionCookie },
   });
-  if (res.status === 401) return [];
+  if (res.status === 401) {
+    recordError("pagermon", "session not accepted (HTTP 401)");
+    return [];
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data: PagerMonResponse | PagerMonMessage[] = await res.json();
+  recordOk("pagermon");
   return Array.isArray(data) ? data : (data.messages ?? []);
 }
 
@@ -77,11 +82,16 @@ export async function pollPagerMon(post: PostFn): Promise<void> {
 
   if (!base || !user || !pass) {
     console.warn("[pagermon] PAGERMON_URL, PAGERMON_USER, PAGERMON_PASS required — skipping");
+    recordOff("pagermon", "Not set up: needs PAGERMON_URL, PAGERMON_USER and PAGERMON_PASS.");
     return;
   }
 
-  const ok = await login(base, user, pass);
+  const ok = await login(base, user, pass).catch((err) => {
+    recordError("pagermon", err);
+    throw err;
+  });
   if (!ok) {
+    recordError("pagermon", "login failed; not polling until the feeder restarts");
     console.error("[pagermon] login failed");
     return;
   }
@@ -105,10 +115,12 @@ export async function pollPagerMon(post: PostFn): Promise<void> {
       }
       return { ...line, boardEligible: false };
     });
+    recordMessage("pagermon", toPost.length, newestPage(toPost));
     if (toPost.length) await post(toPost, "pagermon");
 
     console.log(`[pagermon] cursor seeded at id ${lastId}, posted ${toPost.length} recent message(s)`);
   } catch (err) {
+    recordError("pagermon", err);
     console.error("[pagermon] failed to seed cursor:", err instanceof Error ? err.message : err);
   }
 
@@ -129,8 +141,11 @@ export async function pollPagerMon(post: PostFn): Promise<void> {
       const maxId = Math.max(...messages.map((m) => m.id ?? 0));
       if (maxId >= lastId) lastId = maxId + 1;
 
-      await post(messages.flatMap(toLines), "pagermon");
+      const lines = messages.flatMap(toLines);
+      recordMessage("pagermon", lines.length);
+      await post(lines, "pagermon");
     } catch (err) {
+      recordError("pagermon", err);
       console.error("[pagermon]", err instanceof Error ? err.message : err);
     }
   }
@@ -147,7 +162,7 @@ export async function pollPagerMon(post: PostFn): Promise<void> {
 // week's sample, and dropping it entirely delayed the rest by a median of 0s),
 // so this is worth little on its own — it matters for the jobs no live socket
 // hears at all. Override with PAGERMON_POLL_MS if the box minds.
-const DEFAULT_POLL_MS = 15_000;
+export const DEFAULT_POLL_MS = 15_000;
 
 function pollMs(): number {
   const raw = Number(process.env.PAGERMON_POLL_MS);

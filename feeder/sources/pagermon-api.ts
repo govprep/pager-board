@@ -1,4 +1,5 @@
 import type { PostFn } from "../poster";
+import { newestPage, recordError, recordMessage, recordOff, recordOk } from "../health";
 import {
   browserHeaders,
   proxyAgentFor,
@@ -164,10 +165,13 @@ export function makeApiPoller(
         | PagerMonApiResponse
         | PagerMonApiMessage[];
       const messages = Array.isArray(body) ? body : (body?.messages ?? []);
+      if (Array.isArray(body) || Array.isArray(body?.messages)) recordOk(inst.label);
+      else recordError(inst.label, "unexpected answer: no message list");
       const { fresh, maxId } = selectNew(messages, lastId);
 
       lastId = maxId;
       if (!fresh.length) return;
+      const firstPage = !seeded;
 
       let lines = fresh
         .map((m) => toLine(m, inst))
@@ -188,8 +192,12 @@ export function makeApiPoller(
         );
       }
 
-      if (lines.length) await post(lines, inst.label);
+      if (lines.length) {
+        recordMessage(inst.label, lines.length, firstPage ? newestPage(lines) : undefined);
+        await post(lines, inst.label);
+      }
     } catch (err) {
+      recordError(inst.label, err);
       // The cursor is deliberately untouched here: advancing past messages we
       // never read would drop them silently, and nothing downstream could tell.
       console.error(`${tag} poll failed:`, err instanceof Error ? err.message : err);
@@ -205,6 +213,7 @@ export async function pollPagerMonApi(post: PostFn, inst: LiveInstance): Promise
 
   if (inst.disabled) {
     console.warn(`${tag} disabled — ${inst.disabled}`);
+    recordOff(inst.label, `Switched off: ${inst.disabled}`);
     return;
   }
 
@@ -216,6 +225,7 @@ export async function pollPagerMonApi(post: PostFn, inst: LiveInstance): Promise
     try {
       agent = await proxyAgentFor(inst.proxy);
     } catch (err) {
+      recordError(inst.label, err);
       console.error(
         `${tag} not polling — unusable proxy:`,
         err instanceof Error ? err.message : err,

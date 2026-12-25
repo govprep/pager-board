@@ -1,4 +1,5 @@
 import type { PostFn, PagerLine } from "../poster";
+import { recordError, recordMessage, recordOff, recordOk } from "../health";
 
 // ---------------------------------------------------------------------------
 // PagerMon's live Socket.IO broadcast, shared by every public instance we watch.
@@ -290,6 +291,29 @@ export function makeSilenceWatchdog(silenceMs: number, now: number): SilenceWatc
   };
 }
 
+/**
+ * Report one socket's connection to feeder health. Listens only; it never
+ * touches the connection. Returns a heartbeat for the minute timer, because a
+ * long-lived socket says "connected" once and would otherwise look long gone.
+ *
+ * Being connected is contact, not traffic: messages are recorded separately.
+ */
+export function wireSocketHealth(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  socket: { connected: boolean; on: (event: string, fn: (arg: any) => void) => unknown },
+  label: string,
+): () => void {
+  socket.on("connect", () => recordOk(label));
+  socket.on("connect_error", (err: Error) => recordError(label, err));
+  socket.on("disconnect", (reason: string) => {
+    // That reason is our own watchdog redialling, not a fault.
+    if (reason !== "io client disconnect") recordError(label, `disconnected: ${reason}`);
+  });
+  return () => {
+    if (socket.connected) recordOk(label);
+  };
+}
+
 /** Subscribe to one PagerMon instance's live broadcast. Reconnects on its own. */
 export async function pollPagerMonLive(
   post: PostFn,
@@ -299,6 +323,7 @@ export async function pollPagerMonLive(
 
   if (inst.disabled) {
     console.warn(`${tag} disabled — ${inst.disabled}`);
+    recordOff(inst.label, `Switched off: ${inst.disabled}`);
     return;
   }
 
@@ -308,6 +333,7 @@ export async function pollPagerMonLive(
     io = (await import("socket.io-client")).default ?? (await import("socket.io-client"));
   } catch {
     console.error(`${tag} socket.io-client not installed — run: npm install socket.io-client@2`);
+    recordError(inst.label, "socket.io-client is not installed");
     return;
   }
 
@@ -320,6 +346,7 @@ export async function pollPagerMonLive(
     try {
       agent = await proxyAgentFor(inst.proxy);
     } catch (err) {
+      recordError(inst.label, err);
       console.error(
         `${tag} not connecting — unusable proxy:`,
         err instanceof Error ? err.message : err,
@@ -330,6 +357,7 @@ export async function pollPagerMonLive(
   }
 
   const socket = io(inst.baseUrl, liveSocketOptions(inst, agent));
+  const heartbeat = wireSocketHealth(socket, inst.label);
 
   socket.on("connect", () =>
     console.log(
@@ -354,14 +382,17 @@ export async function pollPagerMonLive(
     watchdog.alive(Date.now());
     const line = toLine(msg, inst);
     if (!line) return;
-    post([line], inst.label).catch((err) =>
-      console.error(tag, err instanceof Error ? err.message : err),
-    );
+    recordMessage(inst.label, 1);
+    post([line], inst.label).catch((err) => {
+      recordError(inst.label, err);
+      console.error(tag, err instanceof Error ? err.message : err);
+    });
   });
 
   // Checked on a timer rather than driven by the socket, precisely because the
   // socket is the thing that has stopped telling us anything. See SILENCE_MS.
   setInterval(() => {
+    heartbeat();
     if (!watchdog.check(Date.now())) return;
     console.warn(
       `${tag} nothing heard for ${Math.round(SILENCE_MS / 60_000)} min — redialling`,

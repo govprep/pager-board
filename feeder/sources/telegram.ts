@@ -1,5 +1,6 @@
 import type { PostFn, PagerLine } from "../poster";
 import { passesBoardFilter } from "../../lib/filter";
+import { newestPage, recordError, recordMessage, recordOff, recordOk } from "../health";
 
 // Pull the pager line out of the Telegram wrapper, keeping the district/station
 // header as origin metadata for /raw. Everything extracted is recorded in the
@@ -124,6 +125,9 @@ export interface TelegramPollerDeps {
   timeoutMs: number;
   log: (msg: string) => void;
   timers?: TimerApi;
+  /** Told of each completed round trip and each failure. Observers only. */
+  onOk?: () => void;
+  onError?: (err: unknown, retryAt: number) => void;
 }
 
 /**
@@ -170,6 +174,7 @@ export function makeTelegramPoller(deps: TelegramPollerDeps) {
         ? Math.max(flood * 1000 + TG_FLOOD_MARGIN_MS, backoffMs)
         : nextBackoffMs(backoffMs);
     nextAttemptAt = now() + backoffMs;
+    deps.onError?.(err, nextAttemptAt);
 
     const why = err instanceof Error ? err.message : String(err);
     log(
@@ -198,6 +203,7 @@ export function makeTelegramPoller(deps: TelegramPollerDeps) {
       // connection but can't serve data would otherwise sit at the base wait
       // forever, retrying every minute instead of backing off.
       backoffMs = 0;
+      deps.onOk?.();
     } catch (err) {
       await standDown(err);
     } finally {
@@ -219,6 +225,7 @@ export async function pollTelegram(post: PostFn): Promise<void> {
       "[telegram] TG_API_ID, TG_API_HASH, TG_SESSION, TG_GROUP all required — " +
         "run `npm run feeder:auth-telegram` to generate TG_SESSION",
     );
+    recordOff("telegram", "Not set up: needs TG_API_ID, TG_API_HASH, TG_SESSION and TG_GROUP.");
     return;
   }
 
@@ -230,6 +237,7 @@ export async function pollTelegram(post: PostFn): Promise<void> {
     ({ StringSession } = await import("telegram/sessions"));
   } catch {
     console.error("[telegram] `telegram` package not found — run: npm install telegram");
+    recordError("telegram", "the telegram package is not installed");
     return;
   }
 
@@ -276,6 +284,7 @@ export async function pollTelegram(post: PostFn): Promise<void> {
       else lines[i].boardEligible = false;
     }
 
+    recordMessage("telegram", lines.length, newestPage(lines));
     if (lines.length) await post(lines, "telegram");
     console.log(
       `[telegram] cursor seeded at msg ${lastMsgId}, posted ${lines.length} recent message(s)`,
@@ -316,6 +325,7 @@ export async function pollTelegram(post: PostFn): Promise<void> {
 
     // Process oldest-first so the board ingests in chronological order.
     const lines = toLines([...msgs].reverse());
+    recordMessage("telegram", lines.length);
     await post(lines, "telegram");
   }
 
@@ -332,6 +342,8 @@ export async function pollTelegram(post: PostFn): Promise<void> {
     now: () => Date.now(),
     timeoutMs: TG_CALL_TIMEOUT_MS,
     log: (msg) => console.warn(msg),
+    onOk: () => recordOk("telegram"),
+    onError: (err, retryAt) => recordError("telegram", err, retryAt),
   });
 
   void poller.tick();
