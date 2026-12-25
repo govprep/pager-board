@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import Link from "next/link";
-import Image from "next/image";
-import logo from "@/public/logo.jpg";
+import Logo from "@/components/Logo";
 import EnableAlerts from "@/components/EnableAlerts";
 import Clock from "@/components/Clock";
 import LiveDot, { type LiveState } from "@/components/LiveDot";
@@ -48,7 +47,7 @@ export default function Topbar({ search, onSearch, lgaOptions, live, onSignOut, 
   return (
     <header className="topbar" ref={topbarRef}>
       <div className="brand">
-        <Image src={logo} alt="BelterHub" sizes="160px" />
+        <Logo />
       </div>
 
       <div className="topbar-spacer" />

@@ -2,9 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import Image from "next/image";
 import Link from "next/link";
-import logo from "@/public/logo.jpg";
+import Logo from "@/components/Logo";
 import { clearBrowserAuth, getBrowserClient } from "@/lib/supabase-browser";
 import { SESSION_MS, setAccessToken, setSessionInfo, setSessionRefresher, useSessionInfo } from "@/lib/session-client";
 import {
@@ -257,6 +256,7 @@ export default function AccessGate({
     const waiting = (
       <div className="auth-screen" role="status" aria-live="polite">
         <div className="auth-card">
+          <Logo className="auth-logo" label={null} />
           <p className="auth-title">Connecting to BelterHub</p>
           <p className="auth-sub">{error ?? "Checking this device's access…"}</p>
         </div>
@@ -286,7 +286,7 @@ export default function AccessGate({
   return (
     <div className="auth-screen">
       <div className="auth-card">
-        <Image className="auth-logo" src={logo} alt="BelterHub" priority sizes="100px" />
+        <Logo className="auth-logo" />
         <form onSubmit={submitCode} aria-busy={submitting}>
           <h1 className="auth-title">{phase === "revoked" ? "Access removed" : "Enter your code"}</h1>
           <p className="auth-sub" id="access-help">

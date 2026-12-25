@@ -21,10 +21,9 @@
 }
 .auth-logo {
   display: block;
-  height: 44px;
+  height: 48px;
   width: auto;
-  margin: 0 auto 18px;
-  border-radius: 8px;
+  margin: 2px auto 20px;
 }
 .auth-title {
   font-size: 18px;

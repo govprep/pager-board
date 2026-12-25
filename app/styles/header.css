@@ -24,7 +24,7 @@
 }
 
 .brand { display: flex; align-items: center; flex: none; padding: 6px 0; }
-.brand img { height: 38px; width: auto; display: block; border-radius: 4px; }
+.brand .logo { height: 31px; width: auto; display: block; }
 .topbar-spacer { flex: 1; }
 .topbar-break { display: none; }
 
@@ -165,7 +165,7 @@
     gap: 6px;
   }
   .brand { padding: 0; margin-right: auto; }
-  .brand img { height: 32px; }
+  .brand .logo { height: 26px; }
   .topbar-spacer { display: none; }
 
   /* Squares carrying an icon: 44px, the least a thumb reliably hits. */
@@ -237,7 +237,7 @@
      `order` sorts items without ever starting a new line. At 320px, row 1 for an
      admin comes to 289 of the 296px there is, which is why the logo is this size. */
   .topbar { gap: 3px 6px; }
-  .brand img { height: 28px; }
+  .brand .logo { height: 23px; }
   .topbar-break { display: block; order: 1; flex: 0 0 100%; height: 0; }
   .search,
   .live,

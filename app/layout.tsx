@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import RegisterWorker from "@/components/RegisterWorker";
+import Splash from "@/components/Splash";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -39,8 +40,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en-AU">
+    // Splash may add a class before React arrives.
+    <html lang="en-AU" suppressHydrationWarning>
       <body>
+        <Splash />
         {children}
         <RegisterWorker />
       </body>

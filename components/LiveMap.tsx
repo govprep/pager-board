@@ -21,9 +21,8 @@
 
 import { useMemo, useRef } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import "mapbox-gl/dist/mapbox-gl.css";
-import logo from "@/public/logo.jpg";
+import Logo from "@/components/Logo";
 import EnableAlerts from "@/components/EnableAlerts";
 import Clock from "@/components/Clock";
 import LiveDot from "@/components/LiveDot";
@@ -79,7 +78,7 @@ export default function LiveMap({ demo = false }: { demo?: boolean }) {
     <div className="app map-app">
       <header className="topbar">
         <div className="brand">
-          <Image src={logo} alt="BelterHub" sizes="160px" />
+          <Logo />
         </div>
 
         <div className="topbar-spacer" />

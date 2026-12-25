@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Clock from "@/components/Clock";
+import Logo from "@/components/Logo";
 import { mergeEntries } from "@/lib/entries";
 import { hasIncidentNumber } from "@/lib/parser";
 import BoardTable from "./BoardTable";
@@ -51,9 +52,7 @@ export default function SavedBoard({ failed, children }: { failed: boolean; chil
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          {/* The plain file, which the service worker keeps; next/image's isn't. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.jpg" alt="BelterHub" width={640} height={202} />
+          <Logo />
         </div>
         <div className="topbar-spacer" />
         <Clock />
