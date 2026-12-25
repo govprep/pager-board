@@ -112,7 +112,7 @@ export default function Topbar({ search, onSearch, lgaOptions, live, onSignOut, 
 
       <button
         className="signout-btn"
-        title="Forget this device — you'll need your invite link again"
+        title="Forget this device — you'll need your access code again"
         onClick={onSignOut}
       >
         <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"

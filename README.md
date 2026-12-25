@@ -41,10 +41,12 @@ case the socket dropped), on returning to the foreground, and after a wipe —
 
 ```bash
 curl -X POST http://localhost:3000/api/incidents \
-  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+  -H "Authorization: Bearer $INGEST_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"message":"2 STSUTTO - 26-118273 - Chimney fire - FIRECALL - 10 NORTH ST,SUTTON,YASS VALLEY (NSW),2620 - [149.255855,-35.158894]"}'
 ```
+
+(If `INGEST_API_KEY` isn't set, the service-role key is accepted instead.)
 
 Accepts `{ "message": "..." }`, `{ "messages": ["...", "..."] }`, or a
 plain-text body with one line per row.

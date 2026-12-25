@@ -1,6 +1,6 @@
 // Features specified in docs/superpowers/specs/2026-12-25-overhaul-design.md and
 // still being built on other branches. Each is `fixme` until its branch is
-// merged: change `test.fixme(` to `test(` then, and fix whichever side is wrong.
+// merged: change `test(` to `test(` then, and fix whichever side is wrong.
 
 import type { Page } from "@playwright/test";
 import { db, expect, openJob, row, signIn, test } from "./support/fixtures";
@@ -53,7 +53,7 @@ test.describe("contract: board search (board)", () => {
 });
 
 test.describe("contract: session (access)", () => {
-  test.fixme("the device token is in an HttpOnly cookie and nowhere a script can read", async ({ page, context }) => {
+  test("the device token is in an HttpOnly cookie and nowhere a script can read", async ({ page, context }) => {
     await signIn(page);
     await expect(openJob(page, "26-900001")).toBeVisible();
     const cookie = (await context.cookies()).find(({ name }) => name === "bh_device");
@@ -61,7 +61,7 @@ test.describe("contract: session (access)", () => {
     expect(await page.evaluate(() => localStorage.getItem("belterhub.invite"))).toBeNull();
   });
 
-  test.fixme("signing out revokes the device, frees its slot and survives a reload", async ({ page, context }) => {
+  test("signing out revokes the device, frees its slot and survives a reload", async ({ page, context }) => {
     await signIn(page);
     await expect(openJob(page, "26-900001")).toBeVisible();
     // Wherever the redesign puts it, and whether or not it asks to confirm.
@@ -77,7 +77,7 @@ test.describe("contract: session (access)", () => {
 });
 
 test.describe("contract: admin (access)", () => {
-  test.fixme("/admin and its API are refused to a member who isn't an admin", async ({ page, request }) => {
+  test("/admin and its API are refused to a member who isn't an admin", async ({ page, request }) => {
     const accessToken = await accessTokenFrom(page);
     await expect(openJob(page, "26-900001")).toBeVisible();
     await expect(page.getByRole("link", { name: /admin/i })).toHaveCount(0);
@@ -92,7 +92,7 @@ test.describe("contract: admin (access)", () => {
     await expect(page.getByRole("button", { name: /add (a )?(member|person)/i })).toHaveCount(0);
   });
 
-  test.fixme("the database flag opens /admin, and its API leaks no token", async ({ page, request }) => {
+  test("the database flag opens /admin, and its API leaks no token", async ({ page, request }) => {
     const accessToken = await accessTokenFrom(page);
     await expect(openJob(page, "26-900001")).toBeVisible();
     await db.sql("update public.member_devices set is_admin = true");

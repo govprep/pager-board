@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { lgaFromLocation, lgaKey } from "@/lib/lga";
 import { jobKey } from "@/lib/entries";
+import { useSessionInfo } from "@/lib/session-client";
 import BoardSkeleton from "@/components/board/BoardSkeleton";
 import BoardTable from "@/components/board/BoardTable";
 import { FeedErrors, OpenJobNotice, SearchNote } from "@/components/board/BoardNotices";
@@ -25,6 +26,7 @@ export default function PagerBoard({
   const { incidents, loading, feedError } = data;
   const { search, setSearch, typed, jobs, pool, searching, capped, error, retry } = useBoardSearch(data, getToken);
   const card = useOpenJob(data, getToken, () => setSearch(""));
+  const { isAdmin } = useSessionInfo();
   const flashing = useFlash(incidents, loading, data.pagedInRef);
 
   // Areas offered by the alert-preferences picker: every LGA the loaded
@@ -48,7 +50,7 @@ export default function PagerBoard({
 
   return (
     <div className="app">
-      <Topbar search={search} onSearch={setSearch} lgaOptions={lgaOptions} live={data.live} onSignOut={onSignOut} />
+      <Topbar search={search} onSearch={setSearch} lgaOptions={lgaOptions} live={data.live} onSignOut={onSignOut} isAdmin={isAdmin} />
 
       <FeedErrors
         feedError={feedError}

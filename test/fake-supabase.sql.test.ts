@@ -54,13 +54,13 @@ test("enrol, exchange and verify work through the real routes, and revoking stop
 });
 
 test("listing pages in keyset order, and search text cannot reshape the filter", async () => {
-  const { listIncidents } = await import("@/lib/store");
+  const { listIncidents, searchIncidents } = await import("@/lib/store");
   const all = await listIncidents();
   assert.deepEqual(all.map(({ id }) => id), ["26-2-A", "26-1-B", "26-1-A"]);
   const older = await listIncidents(10, all[1].receivedAt, all[1].id);
   assert.deepEqual(older.map(({ id }) => id), ["26-1-A"]);
-  assert.deepEqual((await listIncidents(10, undefined, undefined, "100% (ODD), \"UNIT\"")).map(({ id }) => id), ["26-2-A"]);
-  assert.deepEqual(await listIncidents(10, undefined, undefined, "100_"), []);
+  assert.deepEqual((await searchIncidents("100% (ODD), \"UNIT\"", 10)).incidents.map(({ id }) => id), ["26-2-A"]);
+  assert.deepEqual((await searchIncidents("100_", 10)).incidents, []);
 });
 
 test("writes, upserts, embeds, counts and functions behave as PostgREST does", async () => {
