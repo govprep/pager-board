@@ -52,7 +52,7 @@ export async function POST(req: Request) {
 }
 
 // DELETE /api/session -> sign this device out for good: the row is revoked, which
-// frees its place on the code, and the cookie goes. Safe to repeat. On a database
+// frees its place on the code, its alerts are removed, and the cookie goes. Safe to repeat. On a database
 // failure the cookie stays, so the client can say it didn't work and try again
 // rather than leave a live credential nobody can see.
 export async function DELETE(req: Request) {
@@ -67,6 +67,10 @@ export async function DELETE(req: Request) {
         .update({ revoked_at: new Date().toISOString() })
         .eq("id", device.id);
       if (error) throw new Error(`Device revocation failed: ${error.code}`);
+      // Nothing is sent to a revoked device, so this is only tidying up and a
+      // failure must not make the sign-out look like one.
+      const { error: alertsError } = await supabase.from("push_subscriptions").delete().eq("device_id", device.id);
+      if (alertsError) console.error("Alert removal at sign-out failed", alertsError.code);
     }
     const res = NextResponse.json({ ok: true });
     clearDeviceCookie(req, res);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { Incident } from "./types";
 import { jobKey, mergeById, mergeEntries } from "./entries";
 import { filterJobs, indexJobs, unitMatches } from "../components/board/job-search";
-import { LiveLog, admitLiveRow, applyEvents, patchKnown } from "../components/board/live-rows";
+import { LiveLog, admitLiveRow, applyEvents, foldLive, foldPage, patchKnown } from "../components/board/live-rows";
 import { cardOf, type OpenJob } from "../components/board/open-job";
 
 function row(no: string, unit: string, over: Partial<Incident> = {}): Incident {
@@ -98,4 +98,63 @@ test("an open card follows its job and says when it has gone", () => {
   // A failed re-read keeps the card that is already open.
   assert.deepEqual(names(cardOf(open({ phase: "error", rows: [row("26-1", "A")] }), []).entry), ["A"]);
   assert.equal(mergeById([row("26-1", "A")], [row("26-1", "A")]).length, 1);
+});
+
+// ── fetched pages meeting held rows ─────────────────────────────────────────
+
+/** Row n, a minute newer than row n - 1. */
+const nth = (n: number, over: Partial<Incident> = {}) =>
+  row(`26-${String(n).padStart(4, "0")}`, "A", { receivedAt: new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString(), ...over });
+/** Rows `to` down to `from`, newest first, as a page arrives. */
+const span = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => nth(to - i));
+const numbers = (rows: Incident[]) => rows.map((i) => Number(i.incidentNo.slice(3)));
+
+test("a live row landing before the first page neither hides older pages nor costs the page", () => {
+  const log = new LiveLog();
+  const since = log.revision;
+  log.record({ kind: "upsert", row: nth(11) });
+  const { rows, reset } = foldPage([nth(11)], span(1, 10), { whole: false, top: null });
+  assert.equal(reset, true, "the first page starts the paging, whatever is already held");
+  assert.deepEqual(numbers(foldLive(rows, log.since(since), true)), numbers(span(1, 11)));
+});
+
+test("a page that joins up keeps older rows and drops ones deleted meanwhile", () => {
+  const { rows, reset } = foldPage(span(1, 20), span(11, 22).filter((i) => i.incidentNo !== "26-0015"), { whole: false, top: nth(20) });
+  assert.equal(reset, false);
+  assert.deepEqual(numbers(rows), numbers(span(1, 22)).filter((n) => n !== 15));
+});
+
+test("a page that doesn't reach what is held replaces it", () => {
+  const { rows, reset } = foldPage(span(1, 20), span(31, 40), { whole: false, top: nth(20) });
+  assert.equal(reset, true);
+  assert.deepEqual(numbers(rows), numbers(span(31, 40)));
+});
+
+test("live rows that arrive on waking don't disguise the gap", () => {
+  // Rejoined before the read came back: 40 is held, but 21 to 30 never will be.
+  const { rows, reset } = foldPage([nth(40), ...span(1, 20)], span(31, 40), { whole: false, top: nth(20) });
+  assert.equal(reset, true);
+  assert.deepEqual(numbers(rows), numbers(span(31, 40)));
+});
+
+test("a page reaching past everything held is not a gap", () => {
+  // Rows were deleted, so the newest page now goes further back than before.
+  assert.equal(foldPage(span(11, 20), span(8, 17), { whole: false, top: nth(20) }).reset, false);
+});
+
+test("a short page is the whole table", () => {
+  const { rows } = foldPage(span(1, 20), span(18, 19), { whole: true, top: nth(20) });
+  assert.deepEqual(numbers(rows), [19, 18]);
+  assert.deepEqual(foldPage(span(1, 3), [], { whole: true, top: nth(3) }).rows, []);
+});
+
+test("live changes made while a page was in flight survive it", () => {
+  const events = [
+    { kind: "upsert" as const, row: nth(12, { stoppedAt: "x" }) },
+    { kind: "delete" as const, id: nth(13).id },
+    { kind: "upsert" as const, row: nth(0) },
+  ];
+  const rows = foldLive(span(10, 15), events, true);
+  assert.deepEqual(numbers(rows), [15, 14, 12, 11, 10], "and history still waits for the scroll");
+  assert.equal(rows.find((i) => i.incidentNo === "26-0012")?.stoppedAt, "x");
 });

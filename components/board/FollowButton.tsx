@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { pushSupported, isFollowing, followIncident, unfollowIncident } from "@/lib/push-client";
+import { createPortal } from "react-dom";
+import ConfirmDialog from "@/components/admin/ConfirmDialog";
+import { alertsTurnedOff, pushSupported, isFollowing, followIncident, unfollowIncident } from "@/lib/push-client";
 
 // Per-incident "Follow updates" toggle. Subscribing enables device push (if it
 // isn't already) and registers this device to be notified when a unit is added
@@ -11,6 +13,7 @@ type FollowState = "loading" | "off" | "on" | "busy" | "unsupported" | "error";
 export default function FollowButton({ incidentNo }: { incidentNo: string }) {
   const [state, setState] = useState<FollowState>("loading");
   const [error, setError] = useState("");
+  const [asking, setAsking] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -43,6 +46,9 @@ export default function FollowButton({ incidentNo }: { incidentNo: string }) {
       if (!ok) setError("Couldn't change follow settings. Try again.");
       setState(ok ? "off" : "on");
     } else if (state === "off") {
+      // Following needs this device's alerts on, and that is all of them, not
+      // just this job's. Someone who turned them off gets to say so first.
+      if (alertsTurnedOff() && !asking) { setAsking(true); return; }
       setState("busy");
       const ok = await followIncident(incidentNo);
       if (!ok) setError("Couldn't follow this incident. Check notification permissions and try again.");
@@ -69,6 +75,13 @@ export default function FollowButton({ incidentNo }: { incidentNo: string }) {
       title="Get a phone alert when a new unit is added to this incident"
     >
       {label}
-    </button>{error && <span className="prefs-warn" role="alert">{error}</span>}</>
+    </button>{error && <span className="prefs-warn" role="alert">{error}</span>}
+    {asking && createPortal(
+      <ConfirmDialog title="Turn alerts back on?" confirmLabel="Turn on and follow" busyLabel="Turning on…"
+        onConfirm={async () => { await toggle(); setAsking(false); return null; }}
+        onClose={() => setAsking(false)}>
+        Alerts are off on this device. Following this incident turns them all back on, for the areas in
+        your alert settings as well as this incident.
+      </ConfirmDialog>, document.body)}</>
   );
 }

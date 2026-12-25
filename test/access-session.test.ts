@@ -86,6 +86,7 @@ test("device sessions", async (t) => {
   });
   await t.test("sign-out revokes and clears, can be repeated, and never pretends", async () => {
     const row = device("leaver");
+    db.tables.push_subscriptions.push({ endpoint: "mine", device_id: row.id }, { endpoint: "other", device_id: "d-legacy" });
     const { accessToken } = await (await post({ cookie: "leaver" })).json();
     assert.equal((await session.DELETE(request("DELETE", { cookie: "leaver", site: "cross-site" }))).status, 403);
     db.state.down = true;
@@ -94,12 +95,14 @@ test("device sessions", async (t) => {
     assert.equal(failed.status, 503);
     assert.equal(failed.headers.get("set-cookie"), null);
     assert.equal(row.revoked_at, null);
+    assert.equal(db.tables.push_subscriptions.length, 2, "a failed sign-out leaves alerts on");
     for (let i = 0; i < 2; i++) {
       const res = await session.DELETE(request("DELETE", { cookie: "leaver" }));
       assert.equal(res.status, 200);
       assert.equal(cookieOf(res), "");
     }
     assert.ok(row.revoked_at);
+    assert.deepEqual(db.tables.push_subscriptions.map((x) => x.endpoint), ["other"]);
     assert.equal(await verifyAccessToken(accessToken), null);
     assert.equal((await post({ cookie: "leaver" })).status, 403);
   });
@@ -132,6 +135,32 @@ test("enrolment", async (t) => {
     assert.equal((await attempt("BAD")).status, 403);
     assert.match((await (await attempt("FULL")).json()).error, /maximum/);
     assert.equal((await attempt("GOOD", { "sec-fetch-site": "cross-site" })).status, 403);
+  });
+  await t.test("a device already on this member's code is told so, not enrolled again", async () => {
+    const member = { id: "m1", label: "Jane", code: "GOOD", invite_token: "long-Link_token", revoked_at: null as string | null };
+    const mine = { id: "d-mine", member_id: "m1", token_hash: sha("mine"), revoked_at: null as string | null };
+    db.tables.members.push(member, { ...member, id: "m2", code: "FULL", invite_token: null });
+    db.tables.member_devices.push(mine);
+    const cookie = { cookie: "bh_device=mine" };
+    for (const code of ["GOOD", " go-od ", "long-Link_token"]) {
+      stored = {};
+      const res = await attempt(code, cookie);
+      assert.equal(res.status, 200, code);
+      assert.deepEqual(await res.json(), { ok: true, error: "You're in. Reload this page." });
+      assert.deepEqual([stored, res.headers.get("set-cookie")], [{}, null], "no slot used, no new credential");
+    }
+    // Anyone else's code, a wrong one, no cookie or a dead one: exactly as before.
+    assert.equal((await attempt("FULL", cookie)).status, 403);
+    assert.equal((await attempt("BAD", cookie)).status, 403);
+    assert.equal((await attempt("LONG-LINK_TOKEN", cookie)).status, 403);
+    assert.equal((await attempt("GOOD", { cookie: "bh_device=nobody" })).status, 201);
+    mine.revoked_at = "2026-01-01";
+    assert.equal((await attempt("GOOD", cookie)).status, 201);
+    mine.revoked_at = null;
+    refuse = "enrol:all";
+    assert.equal((await attempt("GOOD", cookie)).status, 429);
+    refuse = "";
+    assert.equal((await (await attempt("GOOD")).json()).error, "You're in. Reload this page.");
   });
   await t.test("a forged x-forwarded-for doesn't change who you are, and no raw address is stored", async () => {
     limited.length = 0;

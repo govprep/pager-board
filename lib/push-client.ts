@@ -6,7 +6,7 @@
 // subscribe flow lives in one place.
 
 import { DEFAULT_PREFS, validPrefsBody, type AlertPrefs } from "./alert-prefs";
-import { authenticatedFetch } from "./session-client";
+import { authenticatedFetch, onAccessToken } from "./session-client";
 
 // The VAPID public key is safe to ship to the client; the private key stays on
 // the feeder. Without it there's nothing to subscribe against.
@@ -22,8 +22,12 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
   return out;
 }
 
+/** The server doesn't accept this session: says nothing about the subscription. */
+class SessionRefused extends Error {}
+
 async function requireSuccess(response: Response): Promise<void> {
   if (response.ok) return;
+  if (response.status === 401) throw new SessionRefused("Your session has expired. Please retry.");
   const data = await response.json().catch(() => null);
   throw new Error(typeof data?.error === "string" ? data.error : "Unable to update alerts. Please retry.");
 }
@@ -94,6 +98,30 @@ function recallPrefs(): AlertPrefs | undefined {
   }
 }
 
+/**
+ * Keep the server's copy of the areas this device chose, so that they outlive
+ * its endpoint. `before` is what was held when the question was asked: if that
+ * has changed, someone has saved since and the answer is the older of the two.
+ */
+function rememberServerPrefs(data: { prefs?: unknown; chosen?: unknown } | null, before: string | null): void {
+  const prefs = data?.chosen === true ? validPrefsBody(data.prefs) : null;
+  if (prefs && recall("prefs") === before) remember("prefs", JSON.stringify(prefs));
+}
+
+/** Whether alerts should be on. No record on a device with permission means yes:
+ *  only our own button ever asks, and there used to be no way to turn them off. */
+const wanted = () => recall("intent") !== "off";
+
+/** True once someone has turned alerts off here (or signed out), until they're on again. */
+export function alertsTurnedOff(): boolean { return pushSupported() && !wanted(); }
+
+const changeListeners = new Set<() => void>();
+/** Hear when alerts have been turned on from somewhere other than the bell. */
+export function onAlertsChanged(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => { changeListeners.delete(listener); };
+}
+
 // ── Subscribing ──────────────────────────────────────────────────────────────
 
 // Subscribing, repairing and turning off all rewrite the same browser
@@ -116,7 +144,7 @@ function within<T>(ms: number, work: Promise<T>, message: string): Promise<T> {
 /**
  * Turn alerts on: ask permission if needed, subscribe, and save the
  * subscription. Returns the endpoint, or null if push is unsupported or
- * permission was refused. Saving failures throw. Safe to call repeatedly: it
+ * permission was refused, or alerts were turned off again meanwhile. Saving failures throw. Safe to call repeatedly: it
  * reuses a healthy subscription. Call it from a tap, because it may prompt.
  */
 export async function ensureSubscribed(): Promise<string | null> {
@@ -126,7 +154,24 @@ export async function ensureSubscribed(): Promise<string | null> {
   if (Notification.permission === "default") await Notification.requestPermission();
   if (Notification.permission !== "granted") return null;
   remember("intent", "on");
-  return inTurn(subscribeDevice);
+  const endpoint = await inTurn(subscribeWanted);
+  if (endpoint) for (const listener of [...changeListeners]) listener();
+  return endpoint;
+}
+
+/**
+ * Subscribe and save, unless alerts were turned off while that was going on. The
+ * save may have reached the server by then, so it is undone at both ends. Must be
+ * run in turn.
+ */
+async function subscribeWanted(): Promise<string | null> {
+  const endpoint = await subscribeDevice();
+  if (!wanted()) {
+    await dropSubscription();
+    return null;
+  }
+  if (recall("intent") === null) remember("intent", "on");
+  return endpoint;
 }
 
 /** True when the browser's subscription can't be used with the key we send with. */
@@ -162,6 +207,7 @@ async function subscribeDevice(): Promise<string> {
     signal: AbortSignal.timeout(20_000),
   });
 
+  const prefsBefore = recall("prefs");
   let sub = await reg.pushManager.getSubscription();
   // Rotating the VAPID key leaves every phone holding a subscription the feeder
   // can no longer sign for: it looks enrolled and never rings.
@@ -179,6 +225,7 @@ async function subscribeDevice(): Promise<string> {
   await requireSuccess(res);
   remember("saved", sub.endpoint);
   lastSaved = Date.now();
+  rememberServerPrefs(await res.json().catch(() => null), prefsBefore);
   return sub.endpoint;
 }
 
@@ -192,22 +239,33 @@ export type AlertHealth =
 
 const RESAVE_MS = 60 * 60_000;
 const RETRY_MS = 30_000;
+// Every step of a repair has a limit but registering and subscribing, which are
+// the browser's; this is only for one that never answers.
+const REPAIR_LIMIT_MS = 90_000;
 let lastSaved = 0;
 let lastTried = 0;
+let repairing: Promise<AlertHealth> | null = null;
+
+// Whatever a repair failed on, it wasn't with this session.
+onAccessToken(() => { lastTried = 0; });
 
 /**
  * Put a device whose alerts should be on back in working order, silently. Runs
  * on open and on every return to the foreground: the local check is free, and
  * the server is only asked when something changed, hourly, or after a failure.
- * Never prompts and never throws.
+ * Never prompts and never throws. Checks made while one is running share its answer.
  */
-export async function repairAlerts({ force = false } = {}): Promise<AlertHealth> {
+export function repairAlerts({ force = false } = {}): Promise<AlertHealth> {
+  if (repairing && !force) return repairing;
+  const run = repair(force).finally(() => { if (repairing === run) repairing = null; });
+  repairing = run;
+  return run;
+}
+
+async function repair(force: boolean): Promise<AlertHealth> {
   if (!pushSupported()) return "off";
   if (Notification.permission === "denied") return "blocked";
   if (Notification.permission !== "granted") return "off";
-  // No record but permission granted: only our own button ever asks, and there
-  // used to be no way to turn alerts off, so this device had them on.
-  const wanted = () => recall("intent") !== "off";
   try {
     if (!wanted()) {
       // Left over from an "off" that failed part-way.
@@ -219,15 +277,18 @@ export async function repairAlerts({ force = false } = {}): Promise<AlertHealth>
     if (healthy && !force && Date.now() - lastSaved < RESAVE_MS) return "on";
     if (!force && Date.now() - lastTried < RETRY_MS) return healthy ? "on" : "broken";
     lastTried = Date.now();
-    return await inTurn(async () => {
-      if (!wanted()) return "off";
-      await subscribeDevice();
-      remember("intent", "on");
-      return "on";
-    });
+    const endpoint = await within(REPAIR_LIMIT_MS,
+      inTurn(async () => (wanted() ? subscribeWanted() : null)), "Repairing alerts took too long.");
+    return endpoint ? "on" : "off";
   } catch (err) {
     console.warn("[push] repair failed:", err);
     if (!wanted()) return "off";
+    if (err instanceof SessionRefused) {
+      // The server never looked at the subscription, so nothing is known about
+      // it: don't vouch for it, and don't make the next check wait.
+      lastTried = lastSaved = 0;
+      return "broken";
+    }
     // Offline with a subscription the server already has is still "on".
     const sub = await currentSubscription().catch(() => null);
     return sub && sub.endpoint === recall("saved") && !signedForAnotherKey(sub) ? "on" : "broken";
@@ -235,6 +296,9 @@ export async function repairAlerts({ force = false } = {}): Promise<AlertHealth>
 }
 
 // ── Turning off ──────────────────────────────────────────────────────────────
+
+const DROP_MS = 5_000;
+const unsubscribe = (sub: PushSubscription) => within(DROP_MS, sub.unsubscribe(), "timeout");
 
 /** Remove the subscription both ends. Either one alone is enough to stop alerts. */
 async function dropSubscription(): Promise<boolean> {
@@ -246,12 +310,28 @@ async function dropSubscription(): Promise<boolean> {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ endpoint }),
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(DROP_MS),
     }).then((r) => r.ok || r.status === 404, () => false),
-    sub ? sub.unsubscribe().catch(() => false) : false,
+    sub ? unsubscribe(sub).catch(() => false) : false,
   ]);
   if (server || browser) remember("saved", null);
   return server || browser;
+}
+
+/**
+ * dropSubscription in turn. If its turn hasn't come within `ms` it never runs, so
+ * a caller told "no" can't have it happen later anyway.
+ */
+function dropInTurn(ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    let givenUp = false;
+    const timer = setTimeout(() => { givenUp = true; resolve(false); }, ms);
+    void inTurn(async () => {
+      if (givenUp) return;
+      clearTimeout(timer);
+      resolve(await dropSubscription().catch(() => false));
+    });
+  });
 }
 
 /**
@@ -261,23 +341,34 @@ async function dropSubscription(): Promise<boolean> {
 export async function turnOffAlerts(): Promise<void> {
   const before = recall("intent");
   remember("intent", "off");
-  const off = await within(20_000, inTurn(dropSubscription), "timeout").catch(() => false);
-  if (off) return;
+  if (await dropInTurn(20_000)) return;
   remember("intent", before);
   throw new Error("Couldn't turn alerts off. Check your connection and try again.");
 }
 
 /**
- * Sign-out: stop alerts and forget this owner's settings. Best effort and never
- * throws or hangs. Call it while the session is still valid.
+ * Clear up after signing out: drop the browser's subscription and forget this
+ * owner's settings. Best effort and never throws or hangs.
+ *
+ * Call it once the session has ended, not before. Ending the session removes the
+ * server's side, and a sign-out that fails then leaves alerts just as they were.
  */
 export async function disableAlerts(): Promise<void> {
   try {
     remember("intent", "off");
     remember("prefs", null);
-    if (pushSupported()) await within(8_000, inTurn(dropSubscription), "timeout");
+    remember("saved", null);
+    if (!pushSupported()) return;
+    await within(8_000, inTurn(async () => {
+      if (wanted()) return; // signed in again, and alerts turned on, meanwhile
+      // Again, because a save may have finished while this waited its turn.
+      remember("prefs", null);
+      remember("saved", null);
+      const sub = await currentSubscription();
+      if (sub) await unsubscribe(sub);
+    }), "timeout");
   } catch {
-    /* sign-out carries on; the server drops a revoked device's alerts anyway */
+    /* the device is signed out, so nothing is sent to it anyway */
   }
 }
 
@@ -382,6 +473,7 @@ export interface AlertStatus {
 export async function getAlertStatus(): Promise<AlertStatus> {
   const endpoint = await currentEndpoint();
   if (!endpoint) return { prefs: DEFAULT_PREFS, chosen: false };
+  const before = recall("prefs");
   const res = await authenticatedFetch(`/api/push/prefs?endpoint=${encodeURIComponent(endpoint)}`);
   await requireSuccess(res);
   const data = await res.json();
@@ -389,7 +481,7 @@ export async function getAlertStatus(): Promise<AlertStatus> {
       !Array.isArray(data.prefs.lgas) || !Array.isArray(data.prefs.stations)) {
     throw new Error("Invalid notification settings response. Please retry.");
   }
-  if (data.chosen) remember("prefs", JSON.stringify(data.prefs));
+  rememberServerPrefs(data, before);
   return { prefs: data.prefs, chosen: !!data.chosen };
 }
 

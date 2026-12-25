@@ -38,18 +38,26 @@ The cookie is per-origin. Always use the canonical domain
 `http://localhost`), SameSite=Strict, and lasts 400 days from its last renewal,
 which happens about daily while the device is in use.
 
-Older devices keep their token in localStorage (`belterhub.invite`). The next time
-one opens the board it is moved over without anyone noticing: the server sets the
-cookie, the browser asks for a second session using *only* the cookie, and the
-stored copy is deleted only once that works. A browser that refuses cookies fails
-the second step every time and goes on using its stored copy. Being offline, a
-server error, or access being turned off never deletes anything.
+Devices enrolled before the cookie have their token in localStorage
+(`belterhub.invite`). The next time one opens the board the server sets the cookie
+from it, without anyone noticing. **This release leaves the stored copy where it
+is**, for tabs still running the previous version and in case the site has to be
+rolled back: neither can use the cookie. Only a new enrolment on that browser or a
+completed sign-out deletes it. Until a later release removes it, those devices'
+token can still be read by a script on the page, as it always could.
 
-- A tab still running the previous version shows the code screen when another tab
-  finishes the move. Reload it; don't re-enter the code.
-- `device_token` (plaintext) stays in the table for now, so the previous version
-  still works for devices *it* enrolled. Devices enrolled by this version have
-  none, and would need their code again if the site were rolled back.
+- **A tab still running the previous version** can't enrol: it expects the token in
+  the reply. It shows "You're in. Reload this page." instead, and reloading is all
+  it needs. Entering the code again there doesn't use another place on it, because
+  the cookie already names a device on that person's code.
+- **Rolling back**: devices enrolled before this release carry on, on their stored
+  token (and `device_token`, the plaintext the previous version matches it with,
+  stays in the table for now). Devices enrolled *by* this release have neither and
+  need their code again. That uses another place on it, so be ready to raise limits
+  or sign the unused devices out.
+- **The later release** should delete the stored copy once a session has been
+  granted on the cookie alone, then clear the `device_token` column. After that
+  there is no rolling back past this release without everyone re-entering codes.
 
 ### Limits on trying codes
 
@@ -63,9 +71,10 @@ enrolled never touch the limiter.
 
 ### Signing out
 
-"Sign out" asks first, turns off that device's alerts, revokes the device (freeing
-its place on the code) and clears the cookie. Getting back in needs the code. If
-the server can't be reached it says so and the device stays signed in.
+"Sign out" asks first, then revokes the device (freeing its place on the code),
+removes its alerts, clears the cookie and forgets the alert settings kept in that
+browser. Getting back in needs the code. If the server can't be reached it says so,
+and the device stays signed in with its alerts still on.
 
 ## One-time setup
 

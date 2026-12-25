@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { pushSupported, ensureSubscribed, getAlertStatus, repairAlerts } from "@/lib/push-client";
+import { pushSupported, ensureSubscribed, getAlertStatus, onAlertsChanged, repairAlerts } from "@/lib/push-client";
+import { onAccessToken } from "@/lib/session-client";
 import AlertPrefsModal, { type LgaOption } from "@/components/AlertPrefs";
 import { useDialog } from "@/components/use-dialog";
 import "@/components/alerts.css";
@@ -45,7 +46,8 @@ export default function EnableAlerts({ lgaOptions = [] }: { lgaOptions?: LgaOpti
 
   // Work out where this device stands, repairing it on the way if its alerts
   // should be on. Runs on open, on every return to the app (which is also how
-  // coming back from the phone's Settings is noticed), and on reconnecting.
+  // coming back from the phone's Settings is noticed), on reconnecting, and with
+  // each new session, since a check made without a working one settles nothing.
   const check = useCallback(async (force = false): Promise<State> => {
     if (isIos() && !isStandalone()) return "needs-install";
     if (!pushSupported()) return isIos() ? "needs-update" : "unsupported";
@@ -79,8 +81,17 @@ export default function EnableAlerts({ lgaOptions = [] }: { lgaOptions?: LgaOpti
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onOnline);
     navigator.serviceWorker?.addEventListener("message", onMessage);
+    const offToken = onAccessToken(() => void refresh());
+    // Turned on by following a job. Only the bell changes: the area picker
+    // mustn't open over the card they are reading.
+    const offChange = onAlertsChanged(async () => {
+      const next = await check();
+      if (active && !enabling.current) setState(next);
+    });
     return () => {
       active = false;
+      offToken();
+      offChange();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
       navigator.serviceWorker?.removeEventListener("message", onMessage);

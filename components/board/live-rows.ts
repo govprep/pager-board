@@ -73,6 +73,42 @@ export function admitLiveRow(rows: Incident[], inc: Incident, hasMore: boolean):
   return mergeById(rows, [inc]);
 }
 
+/** Live events folded into the loaded pages; `hasMore` as in admitLiveRow. */
+export function foldLive(rows: Incident[], events: LiveEvent[], hasMore: boolean): Incident[] {
+  return events.reduce((held, event) => event.kind === "upsert"
+    ? admitLiveRow(held, event.row, hasMore)
+    : applyEvents(held, [event], () => false), rows);
+}
+
+const newerThan = (a: Incident, b: Incident) =>
+  a.receivedAt > b.receivedAt || (a.receivedAt === b.receivedAt && a.id > b.id);
+
+/**
+ * Put a freshly read run of the newest rows (newest first) together with what is
+ * held. The read is the whole truth from its oldest row up, so a held row in that
+ * range that it lacks was deleted while nobody was listening. Below it, held rows
+ * stay.
+ *
+ * Unless the two don't meet. After a long suspend there can be more new rows than
+ * one page holds, and nothing would ever fetch the ones in between, so the page
+ * then replaces the list and paging starts again from it (`reset`).
+ *
+ * `top` is the newest row of the last read folded in: everything from it down to
+ * the oldest held row is known to be there. Live rows can't stand in for it, as
+ * on waking they arrive at the top of the list with the gap still beneath them.
+ * Null before the first read.
+ */
+export function foldPage(
+  held: Incident[],
+  page: Incident[],
+  { whole, top }: { whole: boolean; top: Incident | null },
+): { rows: Incident[]; reset: boolean } {
+  const oldest = page[page.length - 1];
+  if (whole || !oldest) return { rows: page, reset: true };
+  if (!top || newerThan(oldest, top)) return { rows: page, reset: true };
+  return { rows: mergeById(held.filter((i) => newerThan(oldest, i)), page), reset: false };
+}
+
 /**
  * Freshen rows already held from a newer response, adding none. Search results
  * and a re-read card can be fresher than a page loaded an hour ago, but the rest

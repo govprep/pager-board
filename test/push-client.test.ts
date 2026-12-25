@@ -13,7 +13,8 @@ let current: any = null;
 let made = 0;
 let prompts = 0;
 let calls: { path: string; method: string; body: any }[] = [];
-let respond: (path: string, method: string, body: any) => { status: number; body?: any };
+type Reply = { status: number; body?: any };
+let respond: (path: string, method: string, body: any) => Reply | Promise<Reply>;
 const swListeners = new Set<(e: any) => void>();
 
 function subscription(endpoint: string, key: Buffer = VAPID) {
@@ -42,7 +43,7 @@ define("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: 
 define("fetch", async (path: string, init: any = {}) => {
   const body = init.body ? JSON.parse(init.body) : undefined;
   calls.push({ path, method: init.method ?? "GET", body });
-  const r = respond(path, init.method ?? "GET", body);
+  const r = await respond(path, init.method ?? "GET", body);
   return new Response(JSON.stringify(r.body ?? { ok: true }), { status: r.status });
 });
 
@@ -138,12 +139,149 @@ test("turning alerts off sticks through every later open", async () => {
   assert.equal(await client.repairAlerts(), "on");
 });
 
-test("an off tapped during a repair wins", async () => {
+/** Holds every save open until released, as a slow connection would. */
+function holdSaves() {
+  let release!: () => void;
+  let saving!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const started = new Promise<void>((r) => { saving = r; });
+  // What the server ends up holding, in the order requests are answered.
+  const server = { endpoint: null as string | null };
+  respond = async (_path, method, body) => {
+    if (method === "DELETE") { server.endpoint = null; return { status: 200 }; }
+    saving();
+    await held;
+    server.endpoint = body.endpoint;
+    return { status: 201 };
+  };
+  return { started, release, server };
+}
+
+test("an off tapped while a repair is saving wins, at both ends", async () => {
+  const { started, release, server } = holdSaves();
   const repair = client.repairAlerts();
-  await client.turnOffAlerts();
-  await repair;
-  assert.equal(current, null);
+  await started;
+  const off = client.turnOffAlerts();
+  release();
+  assert.equal(await repair, "off");
+  await off;
+  assert.deepEqual([current, server.endpoint, store.get("belterhub.alerts.intent")], [null, null, "off"]);
   assert.equal(await client.repairAlerts({ force: true }), "off");
+});
+
+test("signing out while a repair is saving isn't undone by it", async () => {
+  const { started, release } = holdSaves();
+  const repair = client.repairAlerts();
+  await started;
+  const done = client.disableAlerts();
+  release();
+  await Promise.all([repair, done]);
+  assert.deepEqual([current, store.get("belterhub.alerts.intent")], [null, "off"]);
+});
+
+test("a save answered during sign-out doesn't leave the last owner's areas behind", async () => {
+  let release!: () => void;
+  let saving!: () => void;
+  const started = new Promise<void>((r) => { saving = r; });
+  const held = new Promise<void>((r) => { release = r; });
+  respond = async (_path, method) => {
+    if (method !== "POST") return { status: 200 };
+    saving();
+    await held;
+    return { status: 201, body: { prefs: areas("KIAMA"), chosen: true } };
+  };
+  const repair = client.repairAlerts();
+  await started;
+  const done = client.disableAlerts();
+  release();
+  await Promise.all([repair, done]);
+  assert.equal(storedPrefs(), null);
+});
+
+test("a turn-off that gives up waiting doesn't happen later behind the owner's back", async (t) => {
+  await client.ensureSubscribed();
+  const { started, release, server } = holdSaves();
+  const repair = client.repairAlerts({ force: true });
+  await started;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const off = client.turnOffAlerts();
+  t.mock.timers.tick(20_000);
+  await assert.rejects(off, /Couldn't turn alerts off/);
+  t.mock.timers.reset();
+  release();
+  assert.equal(await repair, "on");
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(current?.endpoint, "https://push/1");
+  assert.equal(server.endpoint, "https://push/1");
+  assert.equal(await client.repairAlerts({ force: true }), "on");
+});
+
+test("a 401 is never reported as on, and the next session is tried at once", async () => {
+  await client.repairAlerts();
+  respond = () => ({ status: 401, body: { error: "Unauthorized" } });
+  assert.equal(await client.repairAlerts({ force: true }), "broken");
+  respond = (_p, _m, body) => ({ status: body.known ? 410 : 201 }); // pruned meanwhile
+  (await import("../lib/session-client")).setAccessToken("fresh");
+  assert.equal(await client.repairAlerts(), "on");
+  assert.equal(current.endpoint, "https://push/2");
+});
+
+test("checks made while a repair is running share its answer", async () => {
+  const { started, release } = holdSaves();
+  const first = client.repairAlerts();
+  await started;
+  const second = client.repairAlerts();
+  release();
+  assert.deepEqual(await Promise.all([first, second]), ["on", "on"]);
+  assert.equal(posts().length, 1);
+});
+
+const areas = (lga: string) => ({ alertAll: false, lgas: [lga], stations: [], fireDigest: false, quietStart: null, quietEnd: null });
+const storedPrefs = () => JSON.parse(store.get("belterhub.alerts.prefs") ?? "null");
+
+test("a save brings back the areas the server holds, but only chosen ones", async () => {
+  respond = () => ({ status: 201, body: { prefs: { ...areas("KIAMA"), alertAll: true }, chosen: false } });
+  await client.repairAlerts();
+  assert.equal(storedPrefs(), null);
+  respond = () => ({ status: 201, body: { prefs: areas("KIAMA"), chosen: true } });
+  await client.repairAlerts({ force: true });
+  assert.deepEqual(storedPrefs(), areas("KIAMA"));
+  // …so an endpoint that dies later is replaced with them.
+  respond = (_p, _m, body) => ({ status: body.known ? 410 : 201 });
+  await client.repairAlerts({ force: true });
+  assert.deepEqual(posts().at(-1)!.body.prefs, areas("KIAMA"));
+});
+
+test("areas saved while a repair was in flight aren't overwritten by its older answer", async () => {
+  await client.repairAlerts();
+  let release!: () => void;
+  let saving!: () => void;
+  const started = new Promise<void>((r) => { saving = r; });
+  const held = new Promise<void>((r) => { release = r; });
+  respond = async (_path, method) => {
+    if (method === "PUT") return { status: 200 };
+    saving();
+    await held;
+    return { status: 201, body: { prefs: areas("OLD"), chosen: true } };
+  };
+  const repair = client.repairAlerts({ force: true });
+  await started;
+  store.set("belterhub.alerts.prefs", JSON.stringify(areas("NEW"))); // another tab's save
+  release();
+  await repair;
+  assert.deepEqual(storedPrefs(), areas("NEW"));
+});
+
+test("following tells the rest of the page that alerts came on, and knows when they were off on purpose", async () => {
+  assert.equal(client.alertsTurnedOff(), false);
+  await client.ensureSubscribed();
+  await client.turnOffAlerts();
+  assert.equal(client.alertsTurnedOff(), true);
+  let told = 0;
+  const stop = client.onAlertsChanged(() => { told++; });
+  assert.equal(await client.followIncident("26-1"), true);
+  stop();
+  assert.deepEqual([told, client.alertsTurnedOff()], [1, false]);
 });
 
 test("turning off says so when neither end could be reached", async () => {
@@ -154,15 +292,18 @@ test("turning off says so when neither end could be reached", async () => {
   assert.equal(store.get("belterhub.alerts.intent"), "on");
 });
 
-test("disableAlerts never throws, clears settings, and stops self-repair", async () => {
+test("disableAlerts clears up locally, needs no session, and never throws", async () => {
   await client.ensureSubscribed();
   store.set("belterhub.alerts.prefs", "{}");
-  current.unsubscribe = async () => { throw new Error("nope"); };
-  respond = () => { throw new TypeError("offline"); };
-  await client.disableAlerts();
-  assert.equal(store.has("belterhub.alerts.prefs"), false);
-  assert.equal(store.get("belterhub.alerts.intent"), "off");
+  calls = [];
   (await import("../lib/session-client")).setAccessToken(null);
+  await client.disableAlerts();
+  assert.deepEqual([current, calls.length], [null, 0]);
+  assert.equal(store.has("belterhub.alerts.prefs"), false);
+  assert.equal(store.has("belterhub.alerts.endpoint"), false);
+  assert.equal(store.get("belterhub.alerts.intent"), "off");
+  current = subscription("https://push/stuck");
+  current.unsubscribe = async () => { throw new Error("nope"); };
   await client.disableAlerts();
 });
 

@@ -39,27 +39,17 @@ import { useMapbox } from "@/components/map/use-mapbox";
 import { useNewJobs } from "@/components/map/use-new-jobs";
 import { usePlacedJobs } from "@/components/map/use-placed-jobs";
 import { joinedForJob, lgaCounts } from "@/lib/map-jobs";
-export default function LiveMap({
-  getToken,
-  demo = false,
-}: {
-  getToken: () => string | null;
-  demo?: boolean;
-}) {
+export default function LiveMap({ demo = false }: { demo?: boolean }) {
   const token = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
   const container = useRef<HTMLDivElement>(null);
-  // `getToken` is a fresh closure on every render of the gate above us, so it's
-  // reached through a ref rather than through a dependency list.
-  const tokenRef = useRef(getToken);
-  tokenRef.current = getToken;
 
   // The order of these is the order their effects run in. Each may rely on the
   // ones above it having gone first; useMapbox is last because it draws the rest.
   const settings = useMapSettings();
   const { hours, weatherMode } = settings;
-  const weather = useFireWeather(tokenRef, demo);
+  const weather = useFireWeather(demo);
   const { weatherStale, weatherError, loadWeather, selectedWeather, selectWeather } = weather;
-  const { incidents, now, live, loading, loaded, feedError, load } = useIncidentFeed(tokenRef, hours, demo);
+  const { incidents, now, live, loading, loaded, feedError, load } = useIncidentFeed(hours, demo);
   const { entries, placed, placedRef } = usePlacedJobs(incidents, hours, now, token);
   const card = useJobCard();
   const { selectedKey, autoCard, keepCard, closeCard } = card;

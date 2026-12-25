@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { enrol, finishUpgrade, signOutDevice, startSession } from "./access-client";
+import { enrol, signOutDevice, startSession } from "./access-client";
 import { getSessionInfo, setIsAdmin, setSessionInfo } from "./session-client";
 
 const KEY = "belterhub.invite";
@@ -12,7 +12,9 @@ function world(t: { after(fn: () => void): void }, o: { stored?: string; cookie?
     cookie: o.cookie ?? null as string | null,
     valid: new Set(["good"]),
     fail: null as null | "offline" | number,
-    failCookieOnly: null as null | "offline" | number,
+    enrolStatus: 201,
+    hang: false,
+    hangBody: false,
     calls: [] as string[],
     storageThrows: false,
   };
@@ -28,10 +30,14 @@ function world(t: { after(fn: () => void): void }, o: { stored?: string; cookie?
   g.fetch = async (url: string, init: RequestInit) => {
     const body = init.body ? JSON.parse(String(init.body)) : {};
     w.calls.push(`${init.method} ${url}${body.token ? " +token" : ""}`);
-    const fail = w.fail ?? (body.token ? null : w.failCookieOnly);
+    const { fail } = w;
+    const aborted = new Promise<never>((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+    aborted.catch(() => {});
+    if (w.hang) return aborted;
+    if (w.hangBody) return { ok: true, status: 200, json: () => aborted } as unknown as Response;
     if (fail === "offline") throw new TypeError("Failed to fetch");
     if (fail) return new Response("{}", { status: fail });
-    if (url === "/api/enroll") { if (!o.refusesCookies) w.cookie = "good"; return Response.json({ ok: true }, { status: 201 }); }
+    if (url === "/api/enroll") { if (!o.refusesCookies) w.cookie = "good"; return Response.json({ ok: true, error: "You're in. Reload this page." }, { status: w.enrolStatus }); }
     const presented = [w.cookie, body.token].filter(Boolean);
     if (init.method === "DELETE") { presented.forEach((p) => w.valid.delete(p)); w.cookie = null; return Response.json({ ok: true }); }
     if (!presented.length) return new Response("{}", { status: 401 });
@@ -48,37 +54,18 @@ function world(t: { after(fn: () => void): void }, o: { stored?: string; cookie?
   });
   return w;
 }
-const signIn = async () => {
-  const r = await startSession();
-  if (r.status === "ok") await finishUpgrade(r.storedToken);
-  return r.status;
-};
+const signIn = async () => (await startSession()).status;
 
-test("a legacy device moves to the cookie, and only then loses its stored token", async (t) => {
+test("a device enrolled before the cookie keeps its stored token, for old tabs and a rollback", async (t) => {
   const w = world(t, { stored: "good" });
-  const r = await startSession();
-  assert.equal(r.status, "ok");
-  assert.equal(w.stored.get(KEY), "good", "kept until the cookie is proven");
-  assert.equal(await finishUpgrade((r as { storedToken: string }).storedToken), true);
-  assert.deepEqual(w.calls, ["POST /api/session +token", "POST /api/session"]);
-  assert.equal(w.stored.has(KEY), false);
-  assert.equal(await signIn(), "ok");
+  for (let i = 0; i < 3; i++) assert.equal(await signIn(), "ok");
+  assert.equal(w.cookie, "good");
+  assert.equal(w.stored.get(KEY), "good");
 });
 test("a browser that refuses cookies carries on with its stored token", async (t) => {
   const w = world(t, { stored: "good", refusesCookies: true });
   for (let i = 0; i < 3; i++) assert.equal(await signIn(), "ok");
   assert.equal(w.stored.get(KEY), "good");
-});
-test("a failed proof of any kind keeps the stored token", async (t) => {
-  const w = world(t, { stored: "good" });
-  for (const failure of ["offline", 400, 401, 403, 429, 500, 503] as const) {
-    w.failCookieOnly = failure;
-    assert.equal(await signIn(), "ok");
-    assert.equal(w.stored.get(KEY), "good", String(failure));
-  }
-  w.failCookieOnly = null;
-  assert.equal(await signIn(), "ok");
-  assert.equal(w.stored.has(KEY), false);
 });
 test("offline, 5xx and even revoked never delete the stored token", async (t) => {
   const w = world(t, { stored: "good" });
@@ -93,19 +80,6 @@ test("offline, 5xx and even revoked never delete the stored token", async (t) =>
   w.valid.add("good"); // access turned back on
   assert.equal(await signIn(), "ok");
 });
-test("two tabs upgrading together both end up signed in", async (t) => {
-  const w = world(t, { stored: "good" });
-  assert.deepEqual(await Promise.all([signIn(), signIn()]), ["ok", "ok"]);
-  assert.equal(w.stored.has(KEY), false);
-  assert.equal(await signIn(), "ok");
-});
-test("a token another tab stored meanwhile isn't deleted", async (t) => {
-  const w = world(t, { stored: "good" });
-  const r = await startSession();
-  w.stored.set(KEY, "newer");
-  await finishUpgrade((r as { storedToken: string }).storedToken);
-  assert.equal(w.stored.get(KEY), "newer");
-});
 test("blocked storage still works on the cookie", async (t) => {
   const w = world(t, { cookie: "good" });
   w.storageThrows = true;
@@ -119,34 +93,69 @@ test("enrolment", async (t) => {
   w.fail = "offline";
   assert.match((await enrol("CODE"))!, /Network error/);
 });
+test("a new enrolment forgets the token it replaces, but not when nothing new was made", async (t) => {
+  const w = world(t, { stored: "dead" });
+  w.enrolStatus = 200; // the server knew this device already
+  assert.equal(await enrol("CODE"), null);
+  assert.equal(w.stored.get(KEY), "dead");
+  w.enrolStatus = 201;
+  w.fail = 503;
+  assert.notEqual(await enrol("CODE"), null);
+  assert.equal(w.stored.get(KEY), "dead");
+  w.fail = null;
+  assert.equal(await enrol("CODE"), null);
+  assert.equal(w.stored.has(KEY), false);
+});
+test("a request that never answers gives up after 15 s", async (t) => {
+  const w = world(t, { cookie: "good" });
+  w.hang = true;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const session = startSession();
+  const code = enrol("CODE");
+  const out = signOutDevice(async () => { w.calls.push("alerts off"); });
+  t.mock.timers.tick(15_000);
+  assert.deepEqual(await session, { status: "unavailable" });
+  assert.match((await code)!, /try again/);
+  assert.equal(await out, false);
+  assert.ok(!w.calls.includes("alerts off"));
+});
+test("a session body that never finishes gives up too", async (t) => {
+  const w = world(t, { cookie: "good" });
+  w.hangBody = true;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const session = startSession();
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(15_000);
+  assert.deepEqual(await session, { status: "unavailable" });
+});
 test("enrolling with cookies blocked doesn't spend a device slot", async (t) => {
   const w = world(t, { refusesCookies: true });
   assert.match((await enrol("CODE"))!, /blocking cookies/);
   assert.deepEqual(w.calls, []);
 });
-test("sign-out turns alerts off first, and only forgets once the server agrees", async (t) => {
+test("sign-out touches nothing on this device until the server has agreed", async (t) => {
   const w = world(t, { stored: "good", refusesCookies: true });
   const alerts = async () => { w.calls.push("alerts off"); throw new Error("push service down"); };
-  w.fail = 503;
-  assert.equal(await signOutDevice(alerts), false);
-  assert.equal(w.stored.get(KEY), "good");
-  w.fail = "offline";
-  assert.equal(await signOutDevice(alerts), false);
+  for (const failure of [503, "offline"] as const) {
+    w.fail = failure;
+    assert.equal(await signOutDevice(alerts), false);
+    assert.equal(w.stored.get(KEY), "good");
+    assert.ok(!w.calls.includes("alerts off"), "alerts stay on while the device is signed in");
+  }
   w.fail = null;
   w.calls.length = 0;
   assert.equal(await signOutDevice(alerts), true);
-  assert.deepEqual(w.calls, ["alerts off", "DELETE /api/session +token"]);
+  assert.deepEqual(w.calls, ["DELETE /api/session +token", "alerts off"]);
   assert.equal(w.stored.has(KEY), false);
   assert.equal(await signIn(), "none");
 });
 test("a hung push service doesn't hold up sign-out", async (t) => {
-  const w = world(t, { cookie: "good" });
+  world(t, { cookie: "good" });
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const done = signOutDevice(() => new Promise(() => {}));
-  t.mock.timers.tick(8000);
-  await Promise.resolve();
-  assert.deepEqual(w.calls, [], "the session outlives disableAlerts' own 8 s limit");
-  t.mock.timers.tick(2000);
+  let hung = false;
+  const done = signOutDevice(() => { hung = true; return new Promise(() => {}); });
+  while (!hung) await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(10_000);
   assert.equal(await done, true);
 });
 test("session info", () => {

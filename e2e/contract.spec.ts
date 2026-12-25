@@ -16,6 +16,9 @@ async function buryJob(incidentNo: string, units: string[]) {
          from jsonb_populate_recordset(null::public.incidents, $1::jsonb)`, [JSON.stringify([...old, ...newer])]);
 }
 
+/** A resource's badge. One the search matched says so in its text as well. */
+const badge = (page: Page, unit: string) => page.getByText(new RegExp(`^${unit}( \\(matches search\\))?$`));
+
 const accessTokenFrom = async (page: Page) => {
   const session = page.waitForResponse((res) => res.url().endsWith("/api/session") && res.request().method() === "POST" && res.ok());
   await signIn(page);
@@ -29,7 +32,7 @@ test.describe("contract: board search (board)", () => {
     await page.getByRole("textbox", { name: /search/i }).fill("STGUNDA1");
     await expect(openJob(page, "900002")).toBeHidden();
     for (const unit of ["STSUTTO1", "STGUNDA1", "STBYWON7"]) {
-      await expect(page.getByText(unit, { exact: true })).toBeVisible();
+      await expect(badge(page, unit)).toBeVisible();
     }
   });
 
@@ -38,8 +41,8 @@ test.describe("contract: board search (board)", () => {
     await signIn(page);
     await page.getByRole("textbox", { name: /search/i }).fill("CCOLD2");
     await expect(openJob(page, "26-700001")).toBeVisible();
-    await expect(page.getByText("CCOLD1", { exact: true })).toBeVisible();
-    await expect(page.getByText("CCOLD2", { exact: true })).toBeVisible();
+    await expect(badge(page, "CCOLD1")).toBeVisible();
+    await expect(badge(page, "CCOLD2")).toBeVisible();
   });
 
   test("a notification link opens a job that isn't on the loaded page", async ({ page }) => {
@@ -64,9 +67,8 @@ test.describe("contract: session (access)", () => {
   test("signing out revokes the device, frees its slot and survives a reload", async ({ page, context }) => {
     await signIn(page);
     await expect(openJob(page, "26-900001")).toBeVisible();
-    // Wherever the redesign puts it, and whether or not it asks to confirm.
-    page.on("dialog", (dialog) => void dialog.accept());
     await page.getByRole("button", { name: /sign out/i }).click();
+    await page.getByRole("alertdialog", { name: /sign out/i }).getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Access code" })).toBeVisible();
     expect((await context.cookies()).some(({ name }) => name === "bh_device")).toBe(false);
     const [{ n }] = await db.sql<{ n: number }>("select count(*)::int as n from public.member_devices where revoked_at is null");
