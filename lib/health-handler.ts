@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AdminGate } from "./health-auth";
 import { loadPushCounts } from "./health-push";
 import { buildReport, type HealthReport, type HealthRow } from "./health-status";
+
+/** The device id of an admin, or the response that turns the caller away. */
+export type AdminGate = (req: Request) => Promise<string | NextResponse>;
 
 export interface HealthResponse extends HealthReport {
   push: {

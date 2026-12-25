@@ -13,7 +13,7 @@ export async function GET(req: Request) {
       .select("last_success_at, last_failure_at, last_error")
       .eq("device_id", deviceId).order("created_at", { ascending: false }).limit(1),
     supabase.from("push_deliveries")
-      .select("id, kind, payload, status, created_at, sent_at")
+      .select("id, kind, payload, status, last_error, created_at, sent_at")
       .eq("device_id", deviceId)
       // seed_push_deliveries() writes payload-less rows for jobs the previous
       // feeder handled; they have no title and would fill the whole list.
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
     lastError: sub?.last_error ?? null,
     recent: (deliveries.data ?? []).map((d) => ({
       id: d.id, kind: d.kind, title: String((d.payload as { title?: unknown } | null)?.title ?? ""),
-      status: d.status, createdAt: d.created_at, sentAt: d.sent_at,
+      status: d.status, lastError: d.last_error ?? null, createdAt: d.created_at, sentAt: d.sent_at,
     })),
   });
 }

@@ -110,10 +110,11 @@ export function withProxy(inst: LiveInstance): LiveInstance {
  * Socket.IO, forcequit is polled over its REST API because its socket path is
  * blocked at the zone. Both paths end at the same `post`.
  */
-export function pollPublicPagerMons(post: PostFn): void {
+export function pollPublicPagerMons(
+  post: PostFn, run: (source: string, polling: Promise<void>) => void,
+): void {
   for (const inst of PUBLIC_INSTANCES) {
     const withRoute = withProxy(inst);
-    if (withRoute.transport === "api") void pollPagerMonApi(post, withRoute);
-    else void pollPagerMonLive(post, withRoute);
+    run(inst.label, withRoute.transport === "api" ? pollPagerMonApi(post, withRoute) : pollPagerMonLive(post, withRoute));
   }
 }

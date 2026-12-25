@@ -288,6 +288,8 @@ export interface AlertDelivery {
   kind: "new" | "update" | "broadcast" | "test";
   title: string;
   status: "pending" | "sent" | "failed" | "expired" | "suppressed";
+  /** Why it failed. Outlives the subscription, which a 404/410 deletes. */
+  lastError: string | null;
   createdAt: string;
   sentAt: string | null;
 }
@@ -342,7 +344,7 @@ export async function sendTestAlert(
       const row = status?.recent.find((r) => r.id === id);
       if (row?.status === "sent") acceptedAt = Date.now();
       else if (row?.status === "failed" || row?.status === "expired") {
-        return { outcome: row.status, error: status!.lastError };
+        return { outcome: row.status, error: row.lastError ?? status!.lastError };
       }
     }
     return { outcome: acceptedAt ? "accepted" : "waiting" };

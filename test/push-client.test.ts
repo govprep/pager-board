@@ -181,6 +181,9 @@ test("test alert: shown, accepted, failed and waiting are told apart", async () 
   assert.deepEqual(await client.sendTestAlert(fast), { outcome: "accepted" });
   testing({ status: "failed" }, "403");
   assert.deepEqual(await client.sendTestAlert(fast), { outcome: "failed", error: "403" });
+  // An expired registration takes its subscription row, and that row's error, with it.
+  testing({ status: "failed", lastError: "410" });
+  assert.deepEqual(await client.sendTestAlert(fast), { outcome: "failed", error: "410" });
   testing({ status: "pending" });
   assert.deepEqual(await client.sendTestAlert(fast), { outcome: "waiting" });
   assert.equal(swListeners.size, 0);

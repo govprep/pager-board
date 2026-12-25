@@ -48,7 +48,7 @@ import { PUBLIC_INSTANCES, pollPublicPagerMons } from "./sources/public-pagermon
 import { pollTelegram } from "./sources/telegram";
 import { createServerClient } from "../lib/supabase-server";
 import { startFireWeatherSnapshots } from "./fire-weather-snapshot";
-import { health, installShutdown } from "./health";
+import { health, installShutdown, recordError } from "./health";
 import { CHECK_MS, makeOutageWatcher } from "./health-alerts";
 
 (async () => {
@@ -66,10 +66,15 @@ import { CHECK_MS, makeOutageWatcher } from "./health-alerts";
 
   console.log("Pager feeder starting — writing direct to Supabase");
 
-  pollPagerMon(post);
-  pollRfsPager(post);
-  pollPublicPagerMons(post);
-  pollTelegram(post);
+  // An unhandled rejection would end the process, and every other source with it.
+  const run = (source: string, polling: Promise<void>) => void polling.catch((err) => {
+    recordError(source, err);
+    console.error(`[${source}] stopped:`, err instanceof Error ? err.message : err);
+  });
+  run("pagermon", pollPagerMon(post));
+  run("rfspager", pollRfsPager(post));
+  run("telegram", pollTelegram(post));
+  pollPublicPagerMons(post, run);
 
   startFireWeatherSnapshots(db);
 

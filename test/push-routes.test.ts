@@ -169,11 +169,11 @@ test("status is this device's own, without the rows seeded from the old feeder",
   Object.assign(subs()[0], { last_success_at: "2026-12-25T01:00:00Z", last_error: "410" });
   tables.push_deliveries = [
     { id: 1, device_id: "A", kind: "new", payload: {}, status: "sent" },
-    { id: 2, device_id: "A", kind: "new", payload: { title: "Grass fire" }, status: "sent", created_at: "c", sent_at: "s" },
+    { id: 2, device_id: "A", kind: "new", payload: { title: "Grass fire" }, status: "failed", last_error: "410", created_at: "c", sent_at: "s" },
   ];
   assert.deepEqual((await call("A", "status", "GET")).body, {
     lastSuccessAt: "2026-12-25T01:00:00Z", lastFailureAt: null, lastError: "410",
-    recent: [{ id: 2, kind: "new", title: "Grass fire", status: "sent", createdAt: "c", sentAt: "s" }],
+    recent: [{ id: 2, kind: "new", title: "Grass fire", status: "failed", lastError: "410", createdAt: "c", sentAt: "s" }],
   });
   assert.deepEqual((await call("B", "status", "GET")).body, { lastSuccessAt: null, lastFailureAt: null, lastError: null, recent: [] });
 });

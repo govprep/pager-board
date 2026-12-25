@@ -11,7 +11,6 @@ process.env.SUPABASE_SERVICE_ROLE_KEY ||= "local-test-service-key";
 const req = new Request("http://localhost/api/health");
 
 test("GET /api/health answers admins and nobody else", async () => {
-  const { gateFrom } = await import("./health-auth");
   const { db, tables } = fakeDb();
   const at = new Date().toISOString();
   tables.feeder_health.push({ source: "_feeder", last_ok_at: at, detail: { startedAt: at } }, { source: "pocsag", last_ok_at: at, detail: {} });
@@ -34,13 +33,12 @@ test("GET /api/health answers admins and nobody else", async () => {
     assert.equal((await makeHealthHandler(async () => bad as never, spy)(req)).status, 403);
   }
   assert.equal((await makeHealthHandler(async () => { throw new Error("x"); }, spy)(req)).status, 503);
-  assert.equal((await makeHealthHandler(gateFrom({}), spy)(req)).status, 503, "no gate yet means closed");
   assert.equal(touched, false, "nothing is read before the gate passes");
 
   assert.equal((await makeHealthHandler(async () => "device", spy)(req)).status, 503);
 });
 
-test("the real route refuses a stranger, with or without the access work merged", async () => {
+test("the real route refuses a stranger", async () => {
   const { GET } = await import("../app/api/health/route");
   const res = await GET(req);
   assert.ok([401, 403, 503].includes(res.status), String(res.status));

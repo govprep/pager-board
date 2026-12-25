@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { requireAdmin } from "@/lib/health-auth";
+import { requireAdmin } from "@/lib/access";
 import { makeHealthHandler } from "@/lib/health-handler";
 
 export const dynamic = "force-dynamic";

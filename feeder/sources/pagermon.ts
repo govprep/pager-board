@@ -1,6 +1,6 @@
 import type { PostFn, PagerLine } from "../poster";
 import { passesBoardFilter } from "../../lib/filter";
-import { newestPage, recordError, recordMessage, recordOff, recordOk } from "../health";
+import { cleanError, newestPage, recordError, recordMessage, recordOff, recordOk } from "../health";
 
 interface PagerMonMessage {
   id: number;
@@ -56,6 +56,32 @@ async function login(base: string, user: string, pass: string): Promise<boolean>
   return !!sessionCookie;
 }
 
+const LOGIN_RETRY_MIN_MS = 15_000;
+/** Slow enough that a wrong password isn't hammered at the site. */
+const LOGIN_RETRY_MAX_MS = 10 * 60_000;
+
+/**
+ * Log in, however long that takes. The site being unreachable when the feeder
+ * starts must neither take the other sources down with it nor leave this one
+ * silent until somebody restarts the feeder.
+ */
+export async function loginWithRetry(
+  base: string, user: string, pass: string,
+  sleep: (ms: number) => Promise<unknown> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<void> {
+  for (let wait = LOGIN_RETRY_MIN_MS; ; wait = Math.min(wait * 2, LOGIN_RETRY_MAX_MS)) {
+    let problem: unknown = "login refused";
+    try {
+      if (await login(base, user, pass)) return;
+    } catch (err) {
+      problem = err;
+    }
+    recordError("pagermon", problem, Date.now() + wait);
+    console.error(`[pagermon] login: ${cleanError(problem)}; trying again in ${wait / 1000}s`);
+    await sleep(wait);
+  }
+}
+
 async function getMessages(
   base: string,
   lastId: number,
@@ -86,15 +112,7 @@ export async function pollPagerMon(post: PostFn): Promise<void> {
     return;
   }
 
-  const ok = await login(base, user, pass).catch((err) => {
-    recordError("pagermon", err);
-    throw err;
-  });
-  if (!ok) {
-    recordError("pagermon", "login failed; not polling until the feeder restarts");
-    console.error("[pagermon] login failed");
-    return;
-  }
+  await loginWithRetry(base, user, pass);
   console.log("[pagermon] logged in");
 
   // Seed the cursor and post the 30 most recent valid messages to populate the board.
