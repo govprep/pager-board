@@ -35,6 +35,7 @@ export default function BoardRow({
   return (
     <tr
       role="row"
+      data-job={key} // how use-drop-in.ts finds it
       className={`data-row${open ? " clickable" : ""}${
         flash === "arrived" || flash === "changed" ? ` ${flash}` : ""
       }`}

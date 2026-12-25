@@ -41,6 +41,41 @@ test.describe("board", () => {
     await expect(openJob(page, "26-900003")).toBeVisible({ timeout: 5_000 });
   });
 
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`a new job drops into place, with motion: ${reducedMotion}`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion });
+      // The drop is over in under half a second, so note it as it starts.
+      await page.addInitScript(() => {
+        const drops: Record<string, string> = {};
+        Object.assign(window, { drops });
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, options) {
+          const job = (this as HTMLElement).dataset?.job;
+          if (job && Array.isArray(frames)) drops[job] = String(frames[0].transform);
+          return animate.call(this, frames, options);
+        };
+      });
+      const drops = () => page.evaluate(() => (window as unknown as { drops: Record<string, string> }).drops);
+      await signIn(page);
+      await expect(openJob(page, "26-900001")).toBeVisible();
+      await expect(page.getByTitle(/^Connected/)).toBeVisible();
+      expect(await drops()).toEqual({}); // not on the first load
+
+      await db.page(row("26-900003", "STHALL1", { received_at: new Date().toISOString() }));
+      await expect(openJob(page, "26-900003")).toBeVisible({ timeout: 5_000 });
+      const started = Object.values(await drops());
+      if (reducedMotion === "reduce") {
+        expect(started).toEqual([]);
+        return;
+      }
+      expect(started).toHaveLength(3); // the new job, and the two it pushes down
+      for (const from of started) expect(from).toMatch(/^translateY\(-[\d.]+px\)$/);
+      // Everything ends in its place.
+      await expect.poll(() => page.locator("tr[data-job]").evaluateAll((rows) =>
+        rows.map((el) => getComputedStyle(el).transform))).toEqual(["none", "none", "none"]);
+    });
+  }
+
   test("a search with no matches does not leave other jobs on screen", async ({ page }) => {
     await signIn(page);
     await expect(openJob(page, "26-900001")).toBeVisible();

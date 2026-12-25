@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Incident } from "@/lib/types";
 import { mergeEntries } from "@/lib/entries";
 
@@ -94,7 +94,10 @@ export function useFlash(
   // job's older sibling rows can hand the reconciliation above a fuller address
   // for a job already on the board, which is a page from an hour ago arriving,
   // not the job changing.
-  useEffect(() => {
+  //
+  // A layout effect so the mark is on a new row before it is first painted:
+  // use-drop-in.ts has to lift it above the list before anyone sees it.
+  useLayoutEffect(() => {
     // Nothing has arrived yet, so there is no picture to remember. Without this
     // the baseline is taken on the render *before* the first page lands — an
     // empty board — and every job on that page then reads as one that has just

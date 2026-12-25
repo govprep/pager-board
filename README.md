@@ -383,6 +383,10 @@ will never look at again. So the board points at them:
   colours as the row turns blue (`.badge.added`). Being the one thing on the row out of step
   with it is what makes it findable — on a job already running six appliances,
   the row says the job changed and the badge says which resource is the change.
+- **A job is paged** → its row drops from the top of the list into its place, the
+  rows below move down to let it in, and then it flashes (`use-drop-in.ts`). The
+  drop takes 450ms, inside the 500ms the row waits before its first blue. Nothing
+  drops while someone has scrolled down or is searching, or with reduced motion on.
 - Changes are diffed against what the board *draws*, not against the rows behind
   it — a re-type or a fuller address is reconciled across a job's pages, so the
   diff runs on the merged view (`mergeEntries()`). Two things never flash: a job
@@ -676,6 +680,7 @@ components/
     saved-board.ts      the last board, kept for opening offline
     SavedBoard.tsx      …and how it is shown
     use-flash.ts        what has just changed, and flashes
+    use-drop-in.ts      drops a new job into its place in the list
   RegisterWorker.tsx    installs public/sw.js on every device
   EnableAlerts.tsx      the bell
   RawFeed.tsx           client UI: the unfiltered stream

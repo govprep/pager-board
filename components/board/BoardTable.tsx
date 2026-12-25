@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef } from "react";
 import type { Entry } from "@/lib/entries";
 import { dateKey } from "@/lib/time";
 import BoardRow from "./BoardRow";
+import { useDropIn } from "./use-drop-in";
 import type { FlashKind } from "./use-flash";
 
 export default function BoardTable({
@@ -34,6 +35,8 @@ export default function BoardTable({
   onLoadMore: () => void;
 }) {
   const sentinelRef = useRef<HTMLTableRowElement | null>(null);
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  useDropIn(tableRef, flashing, search !== "");
 
   const grouped = useMemo(() => {
     const map = new Map<string, Entry[]>();
@@ -82,7 +85,7 @@ export default function BoardTable({
           ~32% fits six badges, which covers all but the largest turnouts.
 
           Below 1000px none of this applies: the rows become cards. */}
-      <table className="board-table" role="table" aria-label="Incidents">
+      <table ref={tableRef} className="board-table" role="table" aria-label="Incidents">
         <thead role="rowgroup" hidden={jobs.length === 0}>
           <tr role="row">
             <th role="columnheader" style={{ width: 92 }}>Incident</th>
