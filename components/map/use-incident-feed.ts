@@ -1,0 +1,158 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import type { Incident } from "@/lib/types";
+import { getBrowserClient } from "@/lib/supabase-browser";
+import { toIncident } from "@/lib/incident-row";
+import { isBlockedIncident } from "@/lib/blocked-incidents";
+import { mergeById } from "@/lib/entries";
+import { demoIncidents } from "@/lib/map-demo";
+import type { LiveState } from "@/components/LiveDot";
+import { DEFAULT_WINDOW } from "./use-map-settings";
+
+const PAGE_SIZE = 200;
+
+// A ceiling on how far back one window change will page. 24 hours of a busy day
+// is a few hundred jobs; this is the guard against a runaway loop, not a budget.
+const MAX_PAGES = 8;
+
+// How often the clock-driven parts re-read (ages, the window's own cutoff, the
+// heat weights). Coarse on purpose — nothing here is displayed to the second.
+const TICK_MS = 30_000;
+
+// The rows behind the map: paged in for the window, then kept current by
+// Realtime with a heartbeat behind it. Also owns `now`, the map's coarse clock.
+export function useIncidentFeed(
+  tokenRef: RefObject<() => string | null>,
+  hours: number,
+  demo: boolean,
+) {
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [now, setNow] = useState(() => Date.now());
+  const [live, setLive] = useState<LiveState>("connecting");
+  const [loading, setLoading] = useState(true);
+  const [feedError, setFeedError] = useState("");
+  const loadSequence = useRef(0);
+  // The window is read inside a subscription that must only ever be built once,
+  // so it's reached through a ref rather than through a dependency list.
+  const hoursRef = useRef(DEFAULT_WINDOW);
+
+  useEffect(() => { hoursRef.current = hours; }, [hours]);
+
+  const fetchPage = useCallback(async (before?: Incident): Promise<Incident[] | null> => {
+    if (demo) return before ? [] : demoIncidents();
+    try {
+      const auth = tokenRef.current();
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+      if (before) {
+        params.set("before", before.receivedAt);
+        params.set("beforeId", before.id);
+      }
+      const res = await fetch(`/api/incidents?${params}`, {
+        cache: "no-store",
+        headers: auth ? { Authorization: `Bearer ${auth}` } : {},
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return Array.isArray(data.incidents) ? data.incidents : null;
+    } catch {
+      return null;
+    }
+  }, [demo, tokenRef]);
+
+  // Pull enough pages to cover the window, newest first, stopping as soon as a
+  // page reaches past the cutoff. A quiet four hours is one request; picking 24
+  // hours on a busy day is a handful.
+  const load = useCallback(async (windowHours: number) => {
+    const sequence = ++loadSequence.current;
+    const cutoff = Date.now() - windowHours * 3_600_000;
+    let all: Incident[] = [];
+    let before: Incident | undefined;
+
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const rows = await fetchPage(before);
+      if (sequence !== loadSequence.current) return;
+      if (!rows) {
+        if (all.length === 0) {
+          setLoading(false);
+          setFeedError("Couldn't load incidents. Check your connection and try again.");
+          return;
+        }
+        break;
+      }
+      all = mergeById(all, rows);
+      const oldest = all[all.length - 1];
+      if (rows.length < PAGE_SIZE || !oldest || new Date(oldest.receivedAt).getTime() < cutoff) break;
+      before = oldest;
+    }
+
+    if (sequence !== loadSequence.current) return;
+    setFeedError("");
+    setLoading(false);
+    // Folded into what's held rather than replacing it: a Realtime row that
+    // landed while this was in flight is newer than anything the fetch saw.
+    setIncidents((prev) => mergeById(prev, all));
+  }, [fetchPage]);
+
+  useEffect(() => { void load(hours); }, [hours, load]);
+
+  // Live rows, the heartbeat behind them, and a fresh read on every return to
+  // the foreground — the same trio the board runs on (components/PagerBoard.tsx),
+  // for the same reasons.
+  useEffect(() => {
+    if (demo) {
+      const tick = setInterval(() => setNow(Date.now()), TICK_MS);
+      return () => clearInterval(tick);
+    }
+    const channel = getBrowserClient()
+      .channel("incidents-map")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "incidents" },
+        (payload) => {
+          const row = payload.eventType === "DELETE" ? null : payload.new;
+          if (row && typeof row.id === "string") {
+            const incident = toIncident(row);
+            if (!isBlockedIncident(incident.incidentNo)) {
+              setIncidents((prev) => mergeById(prev, [incident]));
+            }
+          } else {
+            // A DELETE payload carries only the key, so a wipe is re-read.
+            void load(hoursRef.current);
+          }
+        },
+      )
+      .subscribe();
+
+    const readState = () => {
+      const s = channel.state;
+      setLive(s === "joined" ? "live" : s === "joining" ? "connecting" : "down");
+    };
+    const stateTimer = setInterval(readState, 2_000);
+    const heartbeat = setInterval(() => void load(hoursRef.current), 30_000);
+    const tick = setInterval(() => setNow(Date.now()), TICK_MS);
+
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      setNow(Date.now());
+      void load(hoursRef.current);
+      if (channel.state !== "joined") channel.subscribe();
+      readState();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    window.addEventListener("pageshow", onVisible);
+
+    return () => {
+      getBrowserClient().removeChannel(channel);
+      clearInterval(stateTimer);
+      clearInterval(heartbeat);
+      clearInterval(tick);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+    };
+  }, [demo, load]);
+
+  return { incidents, now, live, loading, feedError, load };
+}
