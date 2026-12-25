@@ -74,7 +74,7 @@ tr.date-row td {
   border-bottom: 1px solid var(--border-2);
 }
 
-/* The resting background is a variable so the flash below can fade from it and
+/* The resting background is a variable so the flash below can switch
    back to it by name, hovered or not. */
 tbody tr.data-row {
   --row-off-bg: transparent;
@@ -92,9 +92,8 @@ tbody tr.data-row.clickable:active { --row-off-bg: var(--surface-2); }
 
 /* …and a job that has just been paged, or one already on the board that has just
    changed under it — a re-type, a fuller or corrected address, a resource added
-   or stood down. Three blue blinks on an 800ms beat: 300ms as it stands, a
-   100ms fade up, 300ms held blue, a 100ms fade back. The fades take the harshness
-   off the edges; the hold at full blue is what keeps it a flash, not a glow.
+   or stood down. Three hard blue blinks on a 1s beat: 500ms as it
+   stands, then 500ms blue. `step-end` makes each change a switch, with no fade.
 
    Three and not two: the row is asking to be noticed by
    someone who may not be looking at the board at all, and two short blinks are
@@ -109,22 +108,19 @@ tbody tr.data-row.clickable:active { --row-off-bg: var(--surface-2); }
    legible in the row itself — the new type, the address that filled in, the badge
    blinking against the row (below).
 
-   Every beat starts and ends on the row's own background, so nothing jumps when
-   the class comes off.
-
    Total duration is mirrored by FLASH_MS in components/board/use-flash.ts, which removes the
    class — keep the two in step. */
 @keyframes row-new-pulse {
-  0%, 37.5%, 100% { background-color: var(--row-off-bg); }
-  50%, 87.5% { background-color: var(--row-new-bg); }
+  0% { background-color: var(--row-off-bg); }
+  50% { background-color: var(--row-new-bg); }
 }
 tbody tr.data-row.arrived,
-tbody tr.data-row.changed { animation: row-new-pulse 800ms linear 3; }
+tbody tr.data-row.changed { animation: row-new-pulse 1000ms step-end 3; }
 
 /* Turned down, not off — one blink across the same window. */
 @media (prefers-reduced-motion: reduce) {
   tbody tr.data-row.arrived,
-  tbody tr.data-row.changed { animation: row-new-pulse 2400ms linear 1; }
+  tbody tr.data-row.changed { animation: row-new-pulse 3000ms step-end 1; }
 }
 
 /* incident number */
@@ -270,39 +266,37 @@ tbody tr.data-row.changed { animation: row-new-pulse 800ms linear 3; }
    flashes, blue because red on this board means stood down.
 
    The beat is the row's, taken in turns. Adding a resource is a change to the
-   job, so the row is flashing too (above), and this badge has the first half of
-   every 800ms beat: up over 100ms, held blue for 200ms, then a 100ms crossfade as
-   the row fills in behind it and the badge goes back to its own colours. So the
-   two are never fully blue together. On a job running six appliances that is the
-   whole point: the row says the job changed, and the one badge out of step with
-   it says which resource is the change.
+   job, so the row is flashing too (above), and this badge has the other half of
+   every 1s beat: blue for 500ms, then its own colours for the 500ms the row is
+   blue. It is a hard switch, with exactly one of the two lit at any moment. On a
+   job running six appliances that is the whole point: the row says the job
+   changed, and the one badge out of step with it says which resource is the
+   change.
 
-   Both start and end each beat at rest, so the handover is the only place they
-   overlap and nothing jumps when the class comes off. The off half names the
-   badge's resting colours through --badge-off-*, which `.stopped` re-points for
-   a resource that arrives already stood down.
+   The off half names the badge's resting colours through --badge-off-*, which
+   `.stopped` re-points for a resource that arrives already stood down.
 
    Total duration is mirrored by FLASH_MS in components/board/use-flash.ts, which removes the
    class — keep the two in step. */
 @keyframes unit-added-pulse {
-  0%, 50%, 100% {
-    background-color: var(--badge-off-bg);
-    border-color: var(--badge-off-border);
-    color: var(--badge-off-text);
-  }
-  12.5%, 37.5% {
+  0% {
     background-color: var(--badge-added-bg);
     border-color: var(--badge-added-border);
     color: var(--badge-added-text);
   }
+  50% {
+    background-color: var(--badge-off-bg);
+    border-color: var(--badge-off-border);
+    color: var(--badge-off-text);
+  }
 }
-.badge.added { animation: unit-added-pulse 800ms linear 3; }
+.badge.added { animation: unit-added-pulse 1000ms step-end 3; }
 
 /* Turned down, not off — the badge still has to announce itself, so reduced
    motion gets a single blink across the same window instead of three. Still ahead
    of the row, which is turned down the same way. */
 @media (prefers-reduced-motion: reduce) {
-  .badge.added { animation: unit-added-pulse 2400ms linear 1; }
+  .badge.added { animation: unit-added-pulse 3000ms step-end 1; }
 }
 
 /* Every resource sent has been stood down: the whole job is off. */

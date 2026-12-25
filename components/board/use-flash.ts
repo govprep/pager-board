@@ -4,11 +4,11 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Incident } from "@/lib/types";
 import { mergeEntries } from "@/lib/entries";
 
-// How long a flash stays on: three 800ms blinks. Kept in step with the
+// How long a flash stays on: three 1s blinks. Kept in step with the
 // `unit-added-pulse` / `row-new-pulse` animations in app/styles/board.css — the class is
 // dropped on a timer rather than on animationend so it still clears for someone
 // whose reduced-motion setting has turned the animation down.
-const FLASH_MS = 2400;
+const FLASH_MS = 3000;
 
 // A job has to have been paged this recently to flash as a new arrival. Rows
 // appear on the board for two quite different reasons: one was just paged, and
@@ -68,7 +68,7 @@ export function useFlash(
   // ── flash what has just changed ──────────────────────────────────────────
   //
   // A live board changes under the person reading it, and every change says so in
-  // the same idiom: three blue blinks on the same beat, blue because red on
+  // the same idiom: three hard blue blinks on the same beat, blue because red on
   // this board means stood down.
   //
   // The row is what flashes, for a job just paged and for a job that has changed
@@ -77,7 +77,7 @@ export function useFlash(
   // sits in a list nobody may be looking at.
   //
   // A resource that has just been added flashes too, but *counter* to its row:
-  // it lights first, then hands over to the row (see board.css). A
+  // it lights first, then switches with the row (see board.css). A
   // badge blinking in step with its row would just be part of the wash, and on a
   // job already running six appliances the whole question is which one joined.
   //

@@ -368,8 +368,8 @@ real is re-paged as a structure fire. Both land as *changes to a row already on
 the board*, which is exactly the kind of change someone who has read that row
 will never look at again. So the board points at them:
 
-- **Anything about the job changes** → *the row* blinks blue three times on
-  an 800ms beat, with 100ms fades either side of the blue (`tr.data-row.changed` in
+- **Anything about the job changes** → *the row* blinks blue three times — hard
+  on, hard off, no fade, 500ms blue with a 500ms gap (`tr.data-row.changed` in
   `app/styles/board.css`, `FLASH_MS` in `components/board/use-flash.ts`). Three and not two
   because the row is trying to catch someone who isn't looking at the board: a
   glance that arrives late still sees the pattern repeat. A re-type, an address
@@ -379,7 +379,7 @@ will never look at again. So the board points at them:
   shouldn't need two vocabularies to answer. Blue, because red on this board
   means a resource has been *stood down*.
 - **A resource is added** → *that badge* blinks too, taking turns with the
-  row: blue for the first half of each beat, then crossfading back to its own
+  row: blue for the first half of each beat, then switching hard to its own
   colours as the row turns blue (`.badge.added`). Being the one thing on the row out of step
   with it is what makes it findable — on a job already running six appliances,
   the row says the job changed and the badge says which resource is the change.
