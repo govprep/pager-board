@@ -303,7 +303,9 @@ export class PushQueue {
       if (outcome.kind === "gone") {
         await run("prune endpoint", table().delete().eq("endpoint", endpoint));
       } else if (outcome.kind === "sent") {
-        await run("stamp endpoint", table().update({ last_success_at: now, last_error: null }).eq("endpoint", endpoint));
+        // last_error stays: it explains last_failure_at, which the settings
+        // dialog goes on showing as history once alerts work again.
+        await run("stamp endpoint", table().update({ last_success_at: now }).eq("endpoint", endpoint));
       } else {
         await run("stamp endpoint", table().update({ last_failure_at: now, last_error: outcome.error }).eq("endpoint", endpoint));
       }
@@ -348,6 +350,15 @@ export class PushQueue {
   }
 }
 
+/** "HTTP 429" or "ETIMEDOUT": plainProblem() in lib/push-client.ts reads these. */
+function errorCode(err: unknown): string {
+  const e = err as { statusCode?: number; code?: unknown };
+  if (e.statusCode) return `HTTP ${e.statusCode}`;
+  if (typeof e.code === "string") return e.code;
+  // web-push's idle timeout and our own deadline are plain Errors with no code.
+  return /time(d )?out/i.test(message(err)) ? "ETIMEDOUT" : message(err);
+}
+
 async function attempt(row: Claimed, to: Endpoint): Promise<Outcome> {
   const { title = "", body = "", url = "/", tag = "" } = row.payload ?? {};
   const ttl = Math.floor((Date.parse(row.expires_at) - Date.now()) / 1000);
@@ -372,8 +383,12 @@ async function attempt(row: Claimed, to: Endpoint): Promise<Outcome> {
   } catch (err) {
     const e = err as { statusCode?: number; headers?: Record<string, unknown>; body?: unknown };
     const status = e.statusCode ?? null;
-    const detail = typeof e.body === "string" && e.body.trim() ? `: ${e.body.trim().slice(0, 200)}` : "";
-    const error = status ? `HTTP ${status}${detail}` : message(err);
+    const error = errorCode(err);
+    // The service's own words go to the log only. The settings dialog matches on
+    // last_error, and "expired JWT" in a 403 would read there as an expired phone.
+    if (typeof e.body === "string" && e.body.trim()) {
+      console.error(`[push] ${new URL(to.endpoint).host} answered ${error}: ${e.body.trim().slice(0, 200)}`);
+    }
     if (status === 404 || status === 410) return { kind: "gone", status, error };
     if (status && status !== 429 && status >= 400 && status < 500) return { kind: "rejected", status, error };
     return { kind: "retry", status, error, retryAfterMs: retryAfterMs(e.headers?.["retry-after"]) };

@@ -5,7 +5,7 @@ import { parseStandDown, mergeStandDown, applyStandDowns, type StandDown } from 
 import { passesBoardFilter } from "../lib/filter";
 import { recordRawMessages } from "../lib/raw-feed";
 import { collapseById, dropWeakerThanStored, type IncidentRow } from "../lib/incident-merge";
-import { attachFireWeather } from "../lib/fbi";
+import { attachFireWeatherWithin, upsertIncidentRows } from "../lib/fbi";
 import { makeMutex } from "../lib/mutex";
 import type { Incident } from "../lib/types";
 import { postPending } from "./slack";
@@ -172,7 +172,9 @@ export function makeWriter({ deliverPushes = true } = {}): Writer {
     ).map(({ row }) => row);
 
     // Nearest station's Fire Behaviour Index, for the RFS calls it applies to.
-    const withFireWeather = await attachFireWeather(db, unique);
+    // BOM gets a moment to answer; after that the callout goes without it and
+    // `finish` fills the figure in on the stored rows when it comes.
+    const { rows: withFireWeather, finish } = await attachFireWeatherWithin(db, unique);
 
     // Then the same comparison against what's already on the board, so a thinner
     // copy of a page can't overwrite a fuller one that landed earlier. Held
@@ -180,13 +182,11 @@ export function makeWriter({ deliverPushes = true } = {}): Writer {
     const { data, error } = await serialize(async () => {
       const kept = await dropWeakerThanStored(db, withFireWeather, source);
       if (!kept.length) return { data: null, error: null };
-      return db.from("incidents").upsert(kept, { onConflict: "id" }).select("id, incident_no");
+      return upsertIncidentRows(db, kept);
     });
 
-    if (error) {
-      console.error(`[${source}] supabase:`, error.message);
-      return;
-    }
+    // Not a return: some rows may have been stored, and those still alert.
+    if (error) console.error(`[${source}] supabase:`, error.message);
 
     const count = data?.length ?? 0;
     if (count) console.log(`[${source}] +${count} incident(s)`);
@@ -200,6 +200,7 @@ export function makeWriter({ deliverPushes = true } = {}): Writer {
     // fuller copy of a stored page is exactly when a new area can match. A
     // failure keeps the page queued, so there is no error to handle here.
     if (count) {
+      void finish(data!.map((r) => r.id));
       void pushPending(db, data!);
       void slackInTurn(() => postPending(db, data!.map((r) => r.id)))
         .catch((err) => console.error("[slack]", err instanceof Error ? err.message : err));

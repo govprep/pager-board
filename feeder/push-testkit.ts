@@ -235,6 +235,7 @@ class MemoryQuery implements PromiseLike<Result> {
   delete() { this.op = "delete"; return this; }
   eq(c: string, v: any) { return this.when(c, (x) => x != null && x === v); }
   in(c: string, v: any[]) { return this.when(c, (x) => v.includes(x)); }
+  not(c: string, _is: "is", _null: null) { return this.when(c, (x) => x != null); }
   is(c: string, _null: null) { return this.when(c, (x) => x == null); }
   lt(c: string, v: string) { return this.when(c, (x) => x != null && Date.parse(x) < Date.parse(v)); }
   gte(c: string, v: string) { return this.when(c, (x) => x != null && Date.parse(x) >= Date.parse(v)); }

@@ -43,7 +43,7 @@ export function queueScenarios(makeDb: () => Promise<TestDb>): void {
     assert.deepEqual([sent.length, d.status, d.attempts, d.last_status, d.last_error], [1, "sent", 2, 201, null]);
     const [sub] = await t.rows("push_subscriptions");
     assert.ok(sub.last_success_at);
-    assert.equal(sub.last_error, null);
+    assert.equal(sub.last_error, "HTTP 429", "kept: it explains last_failure_at");
   });
 
   test("5xx and network errors back off and stay pending", async () => {
@@ -58,6 +58,35 @@ export function queueScenarios(makeDb: () => Promise<TestDb>): void {
     const d = await row();
     assert.deepEqual([d.status, d.attempts, d.last_status, d.last_error], ["pending", 2, null, "ECONNRESET"]);
     assert.ok((await wait()) > 5);
+  });
+
+  test("last_error is a bare code, whatever the service or the socket said", async () => {
+    await t.device("phone");
+    const failures: Array<[Error, string]> = [
+      [Object.assign(httpError(403), { body: "expired JWT, generated too long ago" }), "HTTP 403"],
+      [Object.assign(new Error("connect ETIMEDOUT 1.2.3.4:443"), { code: "ETIMEDOUT" }), "ETIMEDOUT"],
+      [new Error("Socket timeout"), "ETIMEDOUT"],
+    ];
+    const db = t.client();
+    for (const [i, [failure, code]] of failures.entries()) {
+      captureSends(() => { throw failure; });
+      await pushPending(db, [await t.page(JOB.replace("000001", `00001${i}`))]);
+      await flushPushes(db);
+      assert.equal((await t.rows("push_subscriptions"))[0].last_error, code);
+      assert.equal((await t.rows("push_deliveries")).at(-1)!.last_error, code);
+    }
+  });
+
+  test("a test push carries its tag through untouched", async () => {
+    const device_id = await t.device("phone");
+    const tag = "test:3f2b8c1e-0000-4000-8000-000000000000";
+    await t.insert("push_deliveries", {
+      device_id, group_key: tag, kind: "test", dedupe_key: tag, expires_at: new Date(Date.now() + 300_000).toISOString(),
+      payload: { title: "Test alert", body: "b", url: "/", tag },
+    });
+    const sent = captureSends();
+    await flushPushes(t.client());
+    assert.deepEqual(sent.map((s) => [s.tag, s.options.urgency]), [[tag, "high"]]);
   });
 
   test("410 retires the endpoint; other 4xx fails but keeps it", async () => {
