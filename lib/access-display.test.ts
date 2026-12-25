@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deviceName, lastSeen, searchMembers, timeAgo, type AdminDevice, type AdminMember } from "./access-display";
+import { deviceName, deviceTimes, lastSeen, searchMembers, timeAgo, type AdminDevice, type AdminMember } from "./access-display";
 
 const device = (d: Partial<AdminDevice>): AdminDevice =>
   ({ id: "d", userAgent: null, claimedAt: "", lastSeenAt: null, revokedAt: null, isAdmin: false, alerts: false, ...d });
@@ -32,4 +32,15 @@ test("last seen is the latest device; search matches name, code and device", () 
   assert.deepEqual(find("wxyz"), ["Sam"]);
   assert.deepEqual(find("iphone"), ["Jane S"]);
   assert.deepEqual(find("jane sam"), []);
+});
+test("two phones of the same kind can be told apart", () => {
+  const now = Date.parse("2026-12-25T12:00:00Z");
+  const a = device({ id: "a", userAgent: IPHONE, claimedAt: "2026-12-20T01:00:00Z", lastSeenAt: "2026-12-25T11:55:00Z" });
+  const b = { ...a, id: "b", claimedAt: "2026-12-20T03:30:00Z" };
+  assert.deepEqual(deviceTimes(a, [a], now), { seen: "5 min ago", joined: "5 days ago" });
+  assert.deepEqual(deviceTimes(a, [a, { ...b, lastSeenAt: null }], now), { seen: "5 min ago", joined: "5 days ago" });
+  assert.deepEqual(deviceTimes(a, [a, { ...b, userAgent: null }], now), { seen: "5 min ago", joined: "5 days ago" });
+  const [ta, tb] = [a, b].map((d) => deviceTimes(d, [a, b], now));
+  assert.notEqual(ta.joined, tb.joined);
+  assert.match(ta.joined, /20 Dec/);
 });

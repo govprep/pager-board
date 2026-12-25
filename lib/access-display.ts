@@ -45,6 +45,24 @@ export function timeAgo(iso: string | null, now = Date.now()): string {
   return new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 }
 
+const exactly = (iso: string | null) => iso === null ? "never" : new Date(iso).toLocaleString("en-AU",
+  { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+
+/**
+ * When a device was last seen and when it joined. Two phones of the same kind that
+ * would read alike get exact times instead, as nothing else tells them apart.
+ */
+export function deviceTimes(d: AdminDevice, siblings: AdminDevice[], now = Date.now()): { seen: string; joined: string } {
+  const about = (x: AdminDevice) => ({ seen: timeAgo(x.lastSeenAt, now), joined: timeAgo(x.claimedAt, now) });
+  const mine = about(d);
+  const alike = siblings.some((other) => {
+    const theirs = about(other);
+    return other.id !== d.id && deviceName(other.userAgent) === deviceName(d.userAgent) &&
+      theirs.seen === mine.seen && theirs.joined === mine.joined;
+  });
+  return alike ? { seen: exactly(d.lastSeenAt), joined: exactly(d.claimedAt) } : mine;
+}
+
 export const activeDevices = (m: AdminMember) => m.devices.filter((d) => !d.revokedAt);
 
 /** The latest any of their devices, signed out or not, was seen. */

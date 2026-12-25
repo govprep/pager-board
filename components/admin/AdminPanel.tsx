@@ -6,7 +6,7 @@ import ConfirmDialog from "./ConfirmDialog";
 import HealthPanel from "./HealthPanel";
 import { authenticatedFetch, setIsAdmin } from "@/lib/session-client";
 import {
-  activeDevices, deviceName, lastSeen, searchMembers, timeAgo, type AdminDevice, type AdminMember,
+  activeDevices, deviceName, deviceTimes, lastSeen, searchMembers, timeAgo, type AdminDevice, type AdminMember,
 } from "@/lib/access-display";
 import "./admin.css";
 
@@ -230,8 +230,9 @@ function Person({ member, isMe, currentDeviceId, reload, ask }: {
           <h3>Devices</h3>
           {devices.length ? (
             <ul className="admin-devices">
-              {devices.map((d) => (
-                <li key={d.id}>
+              {devices.map((d) => {
+                const { seen, joined } = deviceTimes(d, devices);
+                return <li key={d.id}>
                   <div>
                     <div className="admin-device-name">
                       {deviceName(d.userAgent)}
@@ -239,17 +240,17 @@ function Person({ member, isMe, currentDeviceId, reload, ask }: {
                       {d.isAdmin && <span className="admin-tag">Admin</span>}
                     </div>
                     <div className="admin-meta">
-                      <span>Seen {timeAgo(d.lastSeenAt)}</span>
-                      <span>Joined {timeAgo(d.claimedAt)}</span>
+                      <span>Seen {seen}</span>
+                      <span>Joined {joined}</span>
                       <span>{d.alerts ? "Alerts on" : "Alerts off"}</span>
                     </div>
                   </div>
                   {d.id !== currentDeviceId && (
                     <button className="admin-btn" onClick={() => ask({ kind: "device", member, device: d })}
-                      aria-label={`Sign out ${deviceName(d.userAgent)}`}>Sign out</button>
+                      aria-label={`Sign out ${deviceName(d.userAgent)}, seen ${seen}, joined ${joined}`}>Sign out</button>
                   )}
-                </li>
-              ))}
+                </li>;
+              })}
             </ul>
           ) : <p className="admin-hint">No devices signed in.</p>}
           {past > 0 && <p className="admin-hint">{past} earlier {past === 1 ? "device has" : "devices have"} been signed out.</p>}
@@ -306,6 +307,7 @@ export default function AdminPanel() {
   }
 
   const name = pending?.member.label || "this person";
+  const times = pending?.kind === "device" ? deviceTimes(pending.device, activeDevices(pending.member)) : null;
   const dialog = pending && { onConfirm: () => confirm(pending), onClose: () => setPending(null) };
   return (
     <div className="app">
@@ -358,7 +360,7 @@ export default function AdminPanel() {
       )}
       {dialog && pending.kind === "device" && (
         <ConfirmDialog danger title="Sign out this device?" confirmLabel="Sign out" busyLabel="Signing out…" {...dialog}>
-          {deviceName(pending.device.userAgent)}, belonging to {name}, stops working and gets no more alerts. They can sign in again with their code.
+          {deviceName(pending.device.userAgent)}, belonging to {name} (seen {times?.seen}, joined {times?.joined}), stops working and gets no more alerts. They can sign in again with their code.
         </ConfirmDialog>
       )}
     </div>
