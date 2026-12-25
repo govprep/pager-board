@@ -111,7 +111,8 @@ test("a failed adoption is an error, and the retry completes it", async () => {
   rpcResult.adopt_push_endpoint = { error: { message: "down" } };
   assert.equal((await subscribe("A", "a1")).status, 500);
   rpcResult.adopt_push_endpoint = { data: 1 };
-  assert.deepEqual((await subscribe("A", "a1")).body, { ok: true, superseded: 1 });
+  const { body } = await subscribe("A", "a1");
+  assert.deepEqual([body.ok, body.superseded], [true, 1]);
   assert.equal(subs().length, 1);
 });
 
@@ -122,6 +123,19 @@ test("a pruned endpoint is refused; its replacement gets the phone's settings ba
   assert.deepEqual([subs()[0].alert_all, subs()[0].lgas, subs()[0].quiet_start], [false, ["KIAMA"], 1320]);
   await subscribe("A", "a2", { known: true, prefs: { ...narrowed, lgas: ["BEGA"] } });
   assert.deepEqual(subs()[0].lgas, ["KIAMA"]);
+});
+
+test("subscribe says what areas the device is on, and whether it chose them", async () => {
+  await subscribe("A", "a1");
+  Object.assign(subs()[0], { alert_all: true, lgas: [], stations: [], fire_digest: false, quiet_start: null, quiet_end: null, prefs_set_at: null });
+  assert.deepEqual((await subscribe("A", "a1", { known: true })).body.chosen, false);
+  await call("A", "prefs", "PUT", { endpoint: endpoint("a1"), ...narrowed });
+  const { body } = await subscribe("A", "a1", { known: true });
+  assert.deepEqual([body.prefs, body.chosen], [narrowed, true]);
+  // Settings handed back by the phone itself count as chosen as well.
+  tables.push_subscriptions = [];
+  const restored = (await subscribe("A", "a2", { prefs: narrowed })).body;
+  assert.deepEqual([restored.prefs, restored.chosen], [narrowed, true]);
 });
 
 test("a service worker renewal can't turn alerts back on", async () => {

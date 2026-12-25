@@ -40,3 +40,19 @@ export function prefsColumns(prefs: AlertPrefs) {
     prefs_set_at: new Date().toISOString(),
   };
 }
+
+export const PREFS_COLUMNS = "alert_all, lgas, stations, fire_digest, quiet_start, quiet_end, prefs_set_at";
+
+/** The same columns on their way out, as `{ prefs, chosen }`. */
+export function prefsReply(row: {
+  alert_all: boolean; lgas: string[]; stations: string[]; fire_digest: boolean;
+  quiet_start: number | null; quiet_end: number | null; prefs_set_at: string | null;
+}): { prefs: AlertPrefs; chosen: boolean } {
+  return {
+    prefs: {
+      alertAll: row.alert_all, lgas: row.lgas, stations: row.stations, fireDigest: row.fire_digest,
+      quietStart: row.quiet_start, quietEnd: row.quiet_end,
+    },
+    chosen: !!row.prefs_set_at,
+  };
+}

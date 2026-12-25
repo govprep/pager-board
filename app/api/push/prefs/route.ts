@@ -1,7 +1,7 @@
 ﻿import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { validPrefsBody } from "@/lib/alert-prefs";
-import { prefsColumns, pushBody, pushDevice, pushFailure } from "@/lib/push-auth";
+import { PREFS_COLUMNS, prefsColumns, prefsReply, pushBody, pushDevice, pushFailure } from "@/lib/push-auth";
 import { isPushEndpoint } from "@/lib/push-validation";
 
 export const dynamic = "force-dynamic";
@@ -12,21 +12,11 @@ export async function GET(req: Request) {
   const endpoint = new URL(req.url).searchParams.get("endpoint");
   if (!isPushEndpoint(endpoint)) return NextResponse.json({ error: "Invalid endpoint" }, { status: 422 });
   const { data, error } = await supabase.from("push_subscriptions")
-    .select("alert_all, lgas, stations, fire_digest, quiet_start, quiet_end, prefs_set_at")
+    .select(PREFS_COLUMNS)
     .eq("endpoint", endpoint).eq("device_id", deviceId).maybeSingle();
   if (error) return pushFailure(error);
   if (!data) return NextResponse.json({ error: "Unknown subscription" }, { status: 404 });
-  return NextResponse.json({
-    prefs: {
-      alertAll: data.alert_all,
-      lgas: data.lgas,
-      stations: data.stations,
-      fireDigest: data.fire_digest,
-      quietStart: data.quiet_start,
-      quietEnd: data.quiet_end,
-    },
-    chosen: !!data.prefs_set_at,
-  });
+  return NextResponse.json(prefsReply(data));
 }
 
 export async function PUT(req: Request) {

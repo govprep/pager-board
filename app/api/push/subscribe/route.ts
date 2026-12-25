@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { validPrefsBody } from "@/lib/alert-prefs";
-import { prefsColumns, pushBody, pushDevice, pushFailure, requireOwnedSubscription } from "@/lib/push-auth";
+import { PREFS_COLUMNS, prefsColumns, prefsReply, pushBody, pushDevice, pushFailure, requireOwnedSubscription } from "@/lib/push-auth";
 import { isPushEndpoint, isPushKey } from "@/lib/push-validation";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +16,7 @@ export const dynamic = "force-dynamic";
  *          turned off → 410 unless this device still has a registration.
  *   prefs  the client's copy of its last saved preferences, used only when we
  *          hold none. Pruning a dead endpoint deletes its preferences with it.
+ * Answers with the preferences now stored and whether they were ever `chosen`.
  */
 export async function POST(req: Request) {
   const deviceId = await pushDevice(req);
@@ -78,7 +79,13 @@ export async function POST(req: Request) {
       .eq("endpoint", endpoint).eq("device_id", deviceId).is("prefs_set_at", null);
     if (restoreError) return pushFailure(restoreError);
   }
-  return NextResponse.json({ ok: true, superseded: superseded ?? 0 }, { status: 201 });
+  // What this device is now on, for the client to keep: when an endpoint dies its
+  // row goes with it, and the client's copy is then the only one left.
+  const { data: row, error: rowError } = await supabase.from("push_subscriptions").select(PREFS_COLUMNS)
+    .eq("endpoint", endpoint).eq("device_id", deviceId).maybeSingle();
+  // Alerts are on whether or not this could be read back; the next save asks again.
+  if (rowError) console.error("[push] database:", rowError.message);
+  return NextResponse.json({ ok: true, superseded: superseded ?? 0, ...(row ? prefsReply(row) : {}) }, { status: 201 });
 }
 
 export async function DELETE(req: Request) {
