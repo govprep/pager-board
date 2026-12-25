@@ -57,8 +57,10 @@ export default function IncidentMap({
     if (!address || !token) { setStatus("missing"); return; }
     setStatus("locating");
     let alive = true;
-    const controller = new AbortController();
-    forwardGeocode(address, token, { signal: controller.signal }).then((found) => {
+    // Not aborted on the way out: lib/geocode.ts hands one request to everyone
+    // asking the same thing, so aborting ours fails whoever asked next — which
+    // includes this effect's own second run — and the answer is cached anyway.
+    forwardGeocode(address, token).then((found) => {
       if (!alive) return;
       if (found) {
         setCenter(found);
@@ -67,10 +69,7 @@ export default function IncidentMap({
         setStatus("missing");
       }
     });
-    return () => {
-      alive = false;
-      controller.abort();
-    };
+    return () => { alive = false; };
   }, [coords?.lat, coords?.lng, address, token]);
 
   // Build the map once we have a centre. Rebuilds if the centre lands later
@@ -90,8 +89,11 @@ export default function IncidentMap({
       bearing: BEARING,
       attributionControl: true,
     });
-    m.on("error", () => setMapFailed(true));
-    m.on("load", () => setMapFailed(false));
+    // Mapbox reports every failed tile here too. Once a style has loaded there
+    // is a map with the pin on it, and one missing tile isn't worth covering it.
+    let styled = false;
+    m.on("error", () => { if (!styled) setMapFailed(true); });
+    m.on("style.load", () => { styled = true; setMapFailed(false); });
     m.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), "top-right");
     new mapboxgl.Marker({ color: "#e01b24" }).setLngLat([center.lng, center.lat]).addTo(m);
     setStyle("standard");
