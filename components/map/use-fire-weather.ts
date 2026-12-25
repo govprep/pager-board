@@ -58,7 +58,10 @@ export function useFireWeather(tokenRef: RefObject<() => string | null>, demo: b
   useEffect(() => {
     void loadWeather();
     if (demo) return;
-    const timer = setInterval(() => void loadWeather(), WEATHER_REFRESH_MS);
+    // Not while hidden: coming back re-reads it anyway.
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") void loadWeather();
+    }, WEATHER_REFRESH_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") void loadWeather();
     };

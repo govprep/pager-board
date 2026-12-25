@@ -137,7 +137,13 @@ export function useIncidentFeed(
       setLive(s === "joined" ? "live" : s === "joining" ? "connecting" : "down");
     };
     const stateTimer = setInterval(readState, 2_000);
-    const heartbeat = setInterval(() => void load(hoursRef.current), 30_000);
+    // A hidden map with a live socket still hears every page (and chimes), so
+    // the heartbeat is only needed there once the socket has dropped. Coming
+    // back to the foreground re-reads either way.
+    const heartbeat = setInterval(() => {
+      if (document.visibilityState === "hidden" && channel.state === "joined") return;
+      void load(hoursRef.current);
+    }, 30_000);
     const tick = setInterval(() => setNow(Date.now()), TICK_MS);
 
     const onVisible = () => {
