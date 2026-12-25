@@ -1,16 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { getAlertStatus, saveAlertPrefs } from "@/lib/push-client";
-import { DEFAULT_PREFS, type AlertPrefs } from "@/lib/alert-prefs";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  getAlertStatus, getDeliveryStatus, plainProblem, saveAlertPrefs, sendTestAlert, turnOffAlerts,
+  type AlertDelivery, type DeliveryStatus, type TestResult,
+} from "@/lib/push-client";
+import { DEFAULT_PREFS, minutesToTime, quietWindow, timeToMinutes, type AlertPrefs } from "@/lib/alert-prefs";
 import { lgaKey } from "@/lib/lga";
 import { KNOWN_LGAS } from "@/lib/nsw-lgas";
 import { allFrnswStations, frnswStationName, turnoutKey } from "@/lib/frnsw-stations";
 import { useDialog } from "@/components/use-dialog";
+import "@/components/alerts.css";
 
-// Picks which incidents this phone gets buzzed for.
+// Alert settings for this device: proof that alerts are working, which incidents
+// it gets buzzed for, quiet hours, and turning the whole thing off.
 //
-// Two lists, because the agencies page differently and neither can stand in for
+// Areas are two lists, because the agencies page differently and neither can stand in for
 // the other: RFS pages carry an address (so we match its LGA), FRNSW pages carry
 // only a turnout number. Both are optional and they're OR'd together.
 //
@@ -28,11 +33,15 @@ const STATIONS = allFrnswStations();
 export default function AlertPrefsModal({
   lgaOptions,
   onClose,
+  onTurnedOff,
 }: {
   lgaOptions: LgaOption[];
   onClose: () => void;
+  onTurnedOff: () => void;
 }) {
   const [prefs, setPrefs] = useState<AlertPrefs>(DEFAULT_PREFS);
+  // Held apart from prefs so a half-typed time is never mistaken for "off".
+  const [quiet, setQuiet] = useState({ on: false, start: "22:00", end: "06:00" });
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -45,7 +54,13 @@ export default function AlertPrefsModal({
     let active = true;
     setError("");
     getAlertStatus()
-      .then((s) => { if (active) { setPrefs(s.prefs); setLoaded(true); } })
+      .then((s) => { 
+        if (!active) return;
+        setPrefs(s.prefs);
+        const window = quietWindow(s.prefs.quietStart, s.prefs.quietEnd);
+        if (window) setQuiet({ on: true, start: minutesToTime(window.quietStart), end: minutesToTime(window.quietEnd) });
+        setLoaded(true);
+      })
       .catch(() => { if (active) setError("Couldn't load your alert preferences. Please retry."); });
     return () => { active = false; };
   }, [loadAttempt]);
@@ -82,12 +97,21 @@ export default function AlertPrefsModal({
     setPrefs((p) => ({ ...p, stations: p.stations.filter((s) => s !== num) }));
   }
 
+  const quietTimes = quietWindow(timeToMinutes(quiet.start), timeToMinutes(quiet.end));
+
   async function save() {
     if (saving || !loaded) return;
+    if (quiet.on && !quietTimes) {
+      setError("Quiet hours need two different times, or turn them off.");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
-      const ok = await saveAlertPrefs(prefs);
+      const ok = await saveAlertPrefs({
+        ...prefs,
+        ...(quiet.on && quietTimes ? quietTimes : { quietStart: null, quietEnd: null }),
+      });
       if (ok) onClose();
       else setError("Couldn't save — check notifications are enabled for this device.");
     } catch {
@@ -141,16 +165,29 @@ export default function AlertPrefsModal({
 
   return (
     <div className="modal-overlay prefs-overlay" onClick={onClose}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Alert areas" tabIndex={-1} className="modal prefs-modal" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Alert settings" tabIndex={-1} className="modal prefs-modal alerts-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <span className="modal-inc">Alert areas</span>
-          <button className="modal-close" onClick={onClose} aria-label="Close">×</button>
+          <span className="modal-inc">Alert settings</span>
+          <button className="modal-close alerts-close" onClick={onClose} aria-label="Close">×</button>
         </div>
 
         {!loaded ? (
-          <div className="modal-body">{error ? <div role="alert">{error} <button className="chip" onClick={() => setLoadAttempt((n) => n + 1)}>Retry</button></div> : <span className="dim" role="status">Loading…</span>}</div>
-        ) : (
           <div className="modal-body">
+            {error ? (
+              <>
+                <div role="alert">{error} <button className="chip" onClick={() => setLoadAttempt((n) => n + 1)}>Retry</button></div>
+                {/* Settings failing to load is when these are needed most. */}
+                <AlertHealthSection />
+                <TurnOff onTurnedOff={onTurnedOff} />
+              </>
+            ) : <span className="dim" role="status">Loading…</span>}
+          </div>
+        ) : (
+          <>
+          <div className="modal-body">
+            <AlertHealthSection />
+
+            <h2 className="alerts-heading">What to alert me about</h2>
             {/* everything vs. narrowed */}
             <div className="prefs-scope">
               <label className="prefs-radio">
@@ -179,7 +216,7 @@ export default function AlertPrefsModal({
               </label>
             </div>
 
-            <div className={narrowed ? "" : "prefs-disabled"}>
+            <div hidden={!narrowed}>
               {/* ── RFS by LGA ─────────────────────────────────────────── */}
               <div className="prefs-section">
                 <span className="modal-label">RFS — by area (LGA)</span>
@@ -313,22 +350,219 @@ export default function AlertPrefsModal({
               </label>
             </div>
 
+            <div className="prefs-section">
+              <label className="prefs-radio">
+                <input
+                  type="checkbox"
+                  checked={quiet.on}
+                  onChange={(e) => setQuiet((q) => ({ ...q, on: e.target.checked }))}
+                />
+                <span>
+                  <strong>Quiet hours</strong>
+                  <span className="prefs-sub">Off unless you turn it on. Sydney time, every day.</span>
+                </span>
+              </label>
+              {quiet.on && (
+                <>
+                  <div className="alerts-times">
+                    <label>From
+                      <input className="prefs-input" type="time" value={quiet.start}
+                        onChange={(e) => setQuiet((q) => ({ ...q, start: e.target.value }))} />
+                    </label>
+                    <label>Until
+                      <input className="prefs-input" type="time" value={quiet.end}
+                        onChange={(e) => setQuiet((q) => ({ ...q, end: e.target.value }))} />
+                    </label>
+                  </div>
+                  <p className="alerts-warning" role="note">
+                    <strong>Callouts will not alert this device{quietTimes ? ` from ${quiet.start} until ${quiet.end}` : ""}.</strong>{" "}
+                    They are skipped, not saved for later, however serious the job. They still
+                    appear on the board. Don’t rely on this device for turnouts during quiet hours.
+                  </p>
+                </>
+              )}
+            </div>
+
+            <TurnOff onTurnedOff={onTurnedOff} />
+          </div>
+
+          {/* Outside the scrolling body, so Save is on screen however long the
+              lists get. */}
+          <div className="alerts-footer">
             {nothingPicked && (
               <span className="prefs-warn">
                 Nothing picked — you won’t get any alerts until you add an area or a station.
               </span>
             )}
             {error && <span className="prefs-warn" role="alert">{error}</span>}
-
-            <div className="prefs-actions">
+            <div className="alerts-footer-buttons">
               <button className="prefs-cancel" onClick={onClose}>Cancel</button>
               <button className="prefs-save" onClick={save} disabled={saving}>
                 {saving ? "Saving…" : "Save"}
               </button>
             </div>
           </div>
+          </>
         )}
       </div>
+    </div>
+  );
+}
+
+// ── Health ───────────────────────────────────────────────────────────────────
+
+const when = new Intl.DateTimeFormat("en-AU", {
+  weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
+});
+function at(iso: string): string {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? when.format(ms) : "unknown time";
+}
+
+const OUTCOME: Record<AlertDelivery["status"], string> = {
+  sent: "Delivered",
+  pending: "Sending",
+  failed: "Failed",
+  expired: "Too late to send",
+  suppressed: "Quiet hours",
+};
+
+// "Delivered" throughout means the push service took it, except for a test sent
+// from here, where the service worker confirms it really appeared.
+function testMessage(result: TestResult): { good: boolean; text: string } {
+  switch (result.outcome) {
+    case "shown":
+      return { good: true, text: "Delivered. The test alert reached this device. If you didn’t see or hear it, check your volume, Focus or Do Not Disturb, and notification settings." };
+    case "accepted":
+      return { good: false, text: "Sent, but not confirmed. The notification service accepted it, but this device hasn’t shown it yet. If nothing appears within a minute, check your connection and notification settings." };
+    case "failed":
+      return { good: false, text: `Not delivered. ${plainProblem(result.error)}` };
+    case "expired":
+      return { good: false, text: "Not delivered. The alert expired before it could be sent." };
+    case "waiting":
+      return { good: false, text: "Not delivered yet. Our alert server hasn’t sent it, so real callouts may not be getting through either. Tell an admin if this keeps happening." };
+  }
+}
+
+function AlertHealthSection() {
+  const [status, setStatus] = useState<DeliveryStatus | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ good: boolean; text: string } | null>(null);
+  const closing = useRef<AbortController | null>(null);
+
+  const load = useCallback(() => getDeliveryStatus().then(
+    (s) => { setStatus(s); setFailed(false); },
+    () => setFailed(true),
+  ), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    closing.current = controller;
+    void load();
+    return () => controller.abort();
+  }, [load]);
+
+  async function test() {
+    if (testing) return;
+    setTesting(true);
+    setResult(null);
+    const signal = closing.current?.signal;
+    let outcome;
+    try {
+      outcome = testMessage(await sendTestAlert({ signal }));
+    } catch (err) {
+      outcome = { good: false, text: `Not sent. ${err instanceof Error ? err.message : "Please try again."}` };
+    }
+    if (signal?.aborted) return;
+    setResult(outcome);
+    setTesting(false);
+    void load();
+  }
+
+  // A failure since the last success is a live problem; an older one is history.
+  const problemNow = !!status?.lastFailureAt &&
+    (!status.lastSuccessAt || Date.parse(status.lastFailureAt) > Date.parse(status.lastSuccessAt));
+
+  return (
+    <section className="alerts-health" aria-labelledby="alerts-health-title">
+      <h2 className="alerts-heading" id="alerts-health-title">Are alerts reaching this device?</h2>
+      {failed && !status ? (
+        <p role="alert">Couldn’t check. <button className="chip" onClick={() => void load()}>Retry</button></p>
+      ) : !status ? (
+        <p className="alerts-muted" role="status">Checking…</p>
+      ) : (
+        <dl>
+          <div>
+            <dt>Last delivered</dt>
+            <dd>{status.lastSuccessAt ? at(status.lastSuccessAt) : "Nothing yet"}</dd>
+          </div>
+          {status.lastFailureAt && (
+            <div className={problemNow ? "alerts-problem" : ""}>
+              <dt>Last problem</dt>
+              <dd>{at(status.lastFailureAt)}. {plainProblem(status.lastError)}{!problemNow && " Alerts have worked since."}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+
+      <button className="alerts-action" onClick={test} disabled={testing}>
+        {testing ? "Sending test…" : "Send test alert"}
+      </button>
+      <p className={result ? (result.good ? "alerts-result good" : "alerts-result bad") : "alerts-result"} role="status">
+        {testing ? "Waiting for it to arrive. Keep this open." : result?.text}
+      </p>
+
+      {!!status?.recent.length && (
+        <details className="alerts-recent">
+          <summary>Recent alerts</summary>
+          <ul>
+            {status.recent.map((r) => (
+              <li key={r.id}>
+                <span className="alerts-recent-title">{r.title}{r.kind === "update" && " (update)"}</span>
+                <span className="alerts-muted">{at(r.sentAt ?? r.createdAt)} · {OUTCOME[r.status] ?? r.status}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+// ── Turning off ──────────────────────────────────────────────────────────────
+
+function TurnOff({ onTurnedOff }: { onTurnedOff: () => void }) {
+  const [step, setStep] = useState<"idle" | "confirm" | "busy">("idle");
+  const [error, setError] = useState("");
+
+  async function confirm() {
+    setStep("busy");
+    setError("");
+    try {
+      await turnOffAlerts();
+      onTurnedOff();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn’t turn alerts off. Please try again.");
+      setStep("idle");
+    }
+  }
+
+  return (
+    <div className="prefs-section">
+      {step === "idle" ? (
+        <button className="alerts-action alerts-off" onClick={() => setStep("confirm")}>Turn alerts off</button>
+      ) : (
+        <>
+          <p>This device will stop getting callouts until you turn alerts on again. Your areas are kept.</p>
+          <div className="alerts-footer-buttons">
+            <button className="prefs-cancel" onClick={() => setStep("idle")} disabled={step === "busy"} autoFocus>Keep alerts on</button>
+            <button className="alerts-action alerts-off" onClick={confirm} disabled={step === "busy"}>
+              {step === "busy" ? "Turning off…" : "Turn off"}
+            </button>
+          </div>
+        </>
+      )}
+      {error && <span className="prefs-warn" role="alert">{error}</span>}
     </div>
   );
 }

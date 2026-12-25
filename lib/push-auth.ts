@@ -2,6 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { verifyAccessToken } from "./access";
 import { supabase } from "./supabase";
+import type { AlertPrefs } from "./alert-prefs";
 
 export async function pushDevice(req: Request): Promise<string | NextResponse> {
   const token = req.headers.get("authorization")?.match(/^Bearer ([^\s]+)$/i)?.[1];
@@ -28,4 +29,14 @@ export async function pushBody(req: Request): Promise<Record<string, unknown> | 
     return value !== null && typeof value === "object" && !Array.isArray(value)
       ? value as Record<string, unknown> : null;
   } catch { return null; }
+}
+
+/** Preferences as push_subscriptions columns, stamped as a deliberate choice. */
+export function prefsColumns(prefs: AlertPrefs) {
+  return {
+    alert_all: prefs.alertAll, lgas: prefs.lgas, stations: prefs.stations,
+    fire_digest: prefs.fireDigest,
+    quiet_start: prefs.quietStart ?? null, quiet_end: prefs.quietEnd ?? null,
+    prefs_set_at: new Date().toISOString(),
+  };
 }

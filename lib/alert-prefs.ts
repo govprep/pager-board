@@ -31,6 +31,14 @@ export interface AlertPrefs {
    * device turns it on. See feeder/push.ts:broadcast.
    */
   fireDigest: boolean;
+  /**
+   * Quiet hours: minutes after midnight, Australia/Sydney, start inclusive and
+   * end exclusive; may wrap midnight. Both null (or absent) means off. Callouts
+   * inside the window are dropped, not delayed. Optional because incident
+   * matching doesn't read them and code that only matches needn't supply them.
+   */
+  quietStart?: number | null;
+  quietEnd?: number | null;
 }
 
 export const DEFAULT_PREFS: AlertPrefs = {
@@ -38,6 +46,8 @@ export const DEFAULT_PREFS: AlertPrefs = {
   lgas: [],
   stations: [],
   fireDigest: false,
+  quietStart: null,
+  quietEnd: null,
 };
 
 // Generous caps — they exist to stop a malformed or hostile request storing an
@@ -61,6 +71,27 @@ function cleanList(value: unknown, max: number, map: (s: string) => string): str
   return out;
 }
 
+/**
+ * A usable quiet window, or null. All or nothing: half a window, a time outside
+ * the day, or start === end (which reads equally as "never" and "always") must
+ * never end up silencing callouts.
+ */
+export function quietWindow(start: unknown, end: unknown): { quietStart: number; quietEnd: number } | null {
+  const minute = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1440;
+  return minute(start) && minute(end) && start !== end ? { quietStart: start, quietEnd: end } : null;
+}
+
+/** 390 → "06:30", the form <input type="time"> uses. */
+export function minutesToTime(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/** "06:30" → 390; null for a cleared or partial field. */
+export function timeToMinutes(time: string): number | null {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)/.exec(time);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
 /** Coerce untrusted request JSON into stored preferences. Never throws. */
 export function sanitizePrefs(body: unknown): AlertPrefs {
   const b = (body ?? {}) as Record<string, unknown>;
@@ -73,7 +104,21 @@ export function sanitizePrefs(body: unknown): AlertPrefs {
     ),
     // Opt-in: only a real boolean true switches it on; no truthy coercion.
     fireDigest: b.fireDigest === true,
+    ...(quietWindow(b.quietStart, b.quietEnd) ?? { quietStart: null, quietEnd: null }),
   };
+}
+
+/**
+ * Strict counterpart for saves: null when the body isn't a set of preferences at
+ * all, or asks for a quiet window that can't be honoured. A bad window is an
+ * error to report, not an "off" to save silently.
+ */
+export function validPrefsBody(body: unknown): AlertPrefs | null {
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (typeof b.alertAll !== "boolean" || !Array.isArray(b.lgas) || !Array.isArray(b.stations)) return null;
+  const off = (b.quietStart ?? null) === null && (b.quietEnd ?? null) === null;
+  if (!off && !quietWindow(b.quietStart, b.quietEnd)) return null;
+  return sanitizePrefs(b);
 }
 
 /**
