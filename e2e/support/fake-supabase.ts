@@ -102,6 +102,12 @@ function objectFor(table: string, alias: string, items: SelectItem[], filters: F
   return parts.join(" || ") || "'{}'::jsonb";
 }
 
+/** A column to filter on, or the one JSON form the app uses: `column->>key`. */
+function filterTarget(column: string): string {
+  const json = column.match(/^([a-z_][a-z0-9_]*)->>([a-z_][a-z0-9_]*)$/);
+  return json ? `$T.${ident(json[1])}->>${literal(json[2])}` : `$T.${ident(column)}`;
+}
+
 /** `col.op.value`, with `$T` standing for whichever alias it ends up on. */
 function condition(column: string, expression: string): string {
   const negated = expression.startsWith("not.");
@@ -109,7 +115,7 @@ function condition(column: string, expression: string): string {
   const dot = text.indexOf(".");
   const op = text.slice(0, dot);
   const raw = text.slice(dot + 1);
-  const target = `$T.${ident(column)}`;
+  const target = `(${filterTarget(column)})`;
   const compare: Record<string, string> = { eq: "=", neq: "<>", gt: ">", gte: ">=", lt: "<", lte: "<=", like: "like", ilike: "ilike" };
   let sql: string;
   if (op === "is") {
