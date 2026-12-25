@@ -57,8 +57,10 @@ export default function IncidentMap({
     if (!address || !token) { setStatus("missing"); return; }
     setStatus("locating");
     let alive = true;
-    const controller = new AbortController();
-    forwardGeocode(address, token, { signal: controller.signal }).then((found) => {
+    // Not aborted on the way out: lib/geocode.ts hands one request to everyone
+    // asking the same thing, so aborting ours fails whoever asked next — which
+    // includes this effect's own second run — and the answer is cached anyway.
+    forwardGeocode(address, token).then((found) => {
       if (!alive) return;
       if (found) {
         setCenter(found);
@@ -67,10 +69,7 @@ export default function IncidentMap({
         setStatus("missing");
       }
     });
-    return () => {
-      alive = false;
-      controller.abort();
-    };
+    return () => { alive = false; };
   }, [coords?.lat, coords?.lng, address, token]);
 
   // Build the map once we have a centre. Rebuilds if the centre lands later
