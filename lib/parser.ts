@@ -86,6 +86,16 @@ export function pageTime(raw: string): string | null {
   return stripDatePrefix((raw ?? "").trim()).at;
 }
 
+// Characters no call type has ever had, so where one appears the decode has failed.
+const STATIC_RE = /[<>$%!*`+#\\{}@=|^?"~[\]\x00-\x1f]/;
+
+/** A call type up to the word where it turns to static: "Medical eu2yr<pii$su" is "Medical". */
+function readableType(type: string): string {
+  const at = type.search(STATIC_RE);
+  if (at < 0) return type;
+  return type.slice(0, at).replace(/\S+$/, "").replace(/[\s-]+$/, "");
+}
+
 function parseCoords(line: string): Coords | null {
   const m = line.match(COORDS_RE);
   if (m) {
@@ -118,7 +128,7 @@ function parseFrincDash(line: string, receivedAt: string): Incident | null {
   const m = line.match(FRINC_DASH_RE);
   if (!m) return null;
 
-  const type = m[1].trim();
+  const type = readableType(m[1].trim());
   // Normalised here, not just at display time: the id below is built from it,
   // and a source that pads ("– 088 –") would otherwise open a second row for a
   // station another source reports as "88".
@@ -200,7 +210,7 @@ function parseKeyValue(line: string, receivedAt: string): Incident {
     };
   }
 
-  const type = fields.TYPE ?? "";
+  const type = readableType(fields.TYPE ?? "");
   const incidentNo = incRaw.split("-")[0]?.trim() || incRaw;
   const location = fields.LOC ?? fields.LOCATION ?? fields.ADDR ?? "";
 
@@ -243,6 +253,8 @@ function parsePositional(line: string, receivedAt: string): Incident {
   if (/^VRA$/i.test(type) && callClass) {
     [type, callClass] = [callClass, type];
   }
+
+  type = readableType(type);
 
   const coords = parseCoords(line);
   const lastPart = parts[parts.length - 1] ?? "";
@@ -322,14 +334,17 @@ function parseSes(line: string, receivedAt: string): Incident {
 
 /**
  * The board only shows real incidents — ones that carry a proper incident
- * number (RFS "26-118273", FRNSW "120047"). A real number is a single token
- * containing at least one digit. This drops SES (no number at all) and pages
- * like ambulance/PTS free-text that get mis-parsed so the description lands in
- * the incident-number slot (it has spaces, so it fails here).
+ * number (RFS "26-118273", FRNSW "120047"). A real number is digits, in groups
+ * joined by hyphens. This drops SES (no number at all), pages like ambulance/PTS
+ * free-text that get mis-parsed so the description lands in the incident-number
+ * slot, and static ("26-139(6", "1ZY"): of 57,000 stored rows, every damaged
+ * number with a readable address had an intact copy beside it.
+ *
+ * Length isn't checked. FRNSW numbers can be short, and a cut-off one is
+ * sometimes the only copy.
  */
 export function hasIncidentNumber(inc: Incident): boolean {
-  const v = inc.incidentNo.trim();
-  return v !== "" && !/\s/.test(v) && /\d/.test(v);
+  return /^\d+(-\d+)*$/.test(inc.incidentNo.trim());
 }
 
 /** Parse one raw pager line. Returns null only for empty input. */

@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { parsePagerMessage } from "./parser";
+import { hasIncidentNumber, parsePagerMessage } from "./parser";
 
 // Some feeds log the page with the time they heard it in front of it. Left on,
 // the positional reader takes "06" for the alert level and "September" for the
@@ -112,4 +112,43 @@ test("a mangled prefix carries no time, so the source's stands", () => {
     "2026-08-02T23:34:31.000Z",
   );
   assert.equal(inc?.receivedAt, "2026-08-02T23:34:31.000Z");
+});
+
+// ── decode damage ───────────────────────────────────────────────────────────
+// All real pages. An incident number is digits and hyphens; anything else in one
+// is static, and the job itself arrived whole from another source every time.
+const numbered = (line: string) => hasIncidentNumber(parsePagerMessage(line, "2026-12-25T09:29:05.000Z")!);
+
+test("a page whose incident number is static never becomes a board row", () => {
+  for (const line of [
+    "5`FdcembgR 20\"6!20:28:5{`lHANNBaH/ 26-13965b - Wire{!eown/ab*khg0-(DREAUNl4!\\5",
+    "iSAELE^0 - 26-139(6 - $rfa`dow,P' INCIDENT CALL - 1 (PRINCES",
+    "THMARSO1B - 26-1s7764 - Car fire - VEHICLE FIRE - DAYS RD,SOUTH MAROOTA,THE HILLS (NSW),2756 - [150.953775,-33.484893]",
+    "LHBENWE - 26-122922Sp",
+    "FRINC TYPE: AFA TURNOUT: 66 INC: 1ZY",
+    "FRINC TYPE: BIN FIRE TURNOUT: 374 INC: 1<2",
+    "W),2071 - [151.171857,-33.755829]",
+  ]) assert.equal(numbered(line), false, line);
+});
+
+test("every real kind of incident number still does", () => {
+  for (const line of [
+    "2 STSUTTO - 26-118273 - Chimney fire - FIRECALL - 10 NORTH ST,SUTTON,YASS VALLEY (NSW),2620 - [149.255855,-35.158894]",
+    "FRINC TYPE: AFA TURNOUT: 428 INC: 120047-14062026",
+    "FRINC: MEDICAL ACCESS EMERGENCY – 234 – INC: 156043",
+    // FRNSW's count is short when it has just started again.
+    "FRINC TYPE: AFA TURNOUT: 428 INC: 7-01012027",
+    "ALERT - 131518-16102026 - ASSIST POLICE - STAGING 0900 @ ENGADINE RFB",
+  ]) assert.equal(numbered(line), true, line);
+});
+
+test("a type is kept up to where the decode broke, and never shown as static", () => {
+  const type = (line: string) => parsePagerMessage(line, "2026-12-25T09:29:05.000Z")?.type;
+  assert.equal(type("LHGRETA1 - 26-121035 - Assist Police -`[if,|iy"), "Assist Police");
+  assert.equal(type("LHCLATOP - 26-121885 - Medical eu2yr27q<pii$su"), "Medical");
+  assert.equal(type("LHSALAS - 26-122279 - M6=%"), "");
+  assert.equal(type("FRINC TYPE: MVA TURNOU=454 INC: 163111-210"), "MVA");
+  assert.equal(type("HVX - 26-121975 - Structure/bumltW^9 - STRUCTURE FIRE - 1 HIGH ST,MAITLAND"), "STRUCTURE FIRE");
+  assert.equal(type("STX - 26-121975 - Flood & storm - INCIDENT CALL - 1 HIGH ST,MAITLAND"), "Flood & storm");
+  assert.equal(type("STX - 26-121975 - BBQ fire/Bonfire/Yard fire - FIRECALL - 1 HIGH ST,MAITLAND"), "BBQ fire/Bonfire/Yard fire");
 });
