@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { nextWeatherMode, type WeatherMode } from "@/lib/map-weather";
-import { makeChime } from "./chime";
+import { makeChime, type Chime } from "./chime";
 import type { BaseMap } from "./style";
 
 // What this device has chosen — window, layers, basemap, sound — and where it
@@ -48,7 +48,7 @@ export function useMapSettings() {
   const soundRef = useRef(false);
   const heatRef = useRef(true);
   const weatherModeRef = useRef<WeatherMode>("fdr");
-  const chimeRef = useRef<(() => void) | null>(null);
+  const chimeRef = useRef<Chime | null>(null);
 
   useEffect(() => { soundRef.current = sound; }, [sound]);
   useEffect(() => { heatRef.current = heat; }, [heat]);
@@ -73,8 +73,32 @@ export function useMapSettings() {
     setSound(readFlag(STORE.sound, false));
   }, []);
 
+  // Sound restored from last time has had no tap to unlock it, so the button
+  // would say "On" over a silent map. The first tap or key press anywhere does.
+  useEffect(() => {
+    if (!sound || chimeRef.current) return;
+    const onGesture = () => {
+      chimeRef.current ??= makeChime();
+      chimeRef.current.unlock();
+      stop();
+    };
+    const stop = () => {
+      document.removeEventListener("click", onGesture);
+      document.removeEventListener("keydown", onGesture);
+    };
+    document.addEventListener("click", onGesture);
+    document.addEventListener("keydown", onGesture);
+    return stop;
+  }, [sound]);
+
+  // Browsers allow a page only so many audio contexts; give this one back.
+  useEffect(() => () => {
+    chimeRef.current?.close();
+    chimeRef.current = null;
+  }, []);
+
   const chime = useCallback(() => {
-    if (soundRef.current) chimeRef.current?.();
+    if (soundRef.current) chimeRef.current?.ring();
   }, []);
 
   function toggleSound() {
@@ -85,7 +109,7 @@ export function useMapSettings() {
       // This click is the gesture that lets a browser make a noise later, so the
       // chime is built (and demonstrated) right here.
       chimeRef.current ??= makeChime();
-      chimeRef.current();
+      chimeRef.current.ring();
     }
   }
 
