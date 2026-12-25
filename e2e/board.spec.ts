@@ -1,0 +1,49 @@
+import { db, expect, openJob, row, signIn, test } from "./support/fixtures";
+
+test.describe("board", () => {
+  test("lists each job once, with every unit paged to it", async ({ page }) => {
+    await signIn(page);
+    await expect(openJob(page, "26-900001")).toHaveCount(1);
+    await expect(openJob(page, "900002")).toBeVisible();
+    for (const unit of ["STSUTTO1", "STGUNDA1", "STBYWON7"]) {
+      await expect(page.getByText(unit, { exact: true })).toBeVisible();
+    }
+  });
+
+  test("a job opens its card, with its messages, and closes again", async ({ page }) => {
+    await signIn(page);
+    await openJob(page, "26-900001").click();
+    const card = page.getByRole("dialog", { name: "Incident 26-900001" });
+    await expect(card).toBeVisible();
+    await expect(card.getByText("STGUNDA1", { exact: true })).toBeVisible();
+    await card.getByRole("tab", { name: /Messages/ }).click();
+    await expect(card.getByText(/2 STBYWON7 - 26-900001/)).toBeVisible();
+    await card.getByRole("button", { name: "Close" }).click();
+    await expect(card).toBeHidden();
+  });
+
+  test("a notification link opens its job's card", async ({ page }) => {
+    await signIn(page);
+    await expect(openJob(page, "900002")).toBeVisible();
+    await page.goto("/?incident=900002");
+    await expect(page.getByRole("dialog", { name: "Incident 900002" })).toBeVisible();
+  });
+
+  test("a page arrives over the live socket, without waiting for the poll", async ({ page }) => {
+    await signIn(page);
+    await expect(openJob(page, "26-900001")).toBeVisible();
+    await expect(page.getByText("LIVE", { exact: true })).toBeVisible();
+    await db.page(row("26-900003", "STHALL1", { received_at: new Date().toISOString() }));
+    // The fallback poll is every 30 seconds, so arriving inside 5 is the socket.
+    await expect(openJob(page, "26-900003")).toBeVisible({ timeout: 5_000 });
+  });
+
+  test("a search with no matches does not leave other jobs on screen", async ({ page }) => {
+    await signIn(page);
+    await expect(openJob(page, "26-900001")).toBeVisible();
+    await page.getByRole("textbox", { name: /search/i }).fill("zzzz");
+    await expect(openJob(page, "26-900001")).toBeHidden();
+    await page.getByRole("button", { name: "Clear search" }).click();
+    await expect(openJob(page, "26-900001")).toBeVisible();
+  });
+});

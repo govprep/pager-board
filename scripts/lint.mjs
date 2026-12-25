@@ -45,6 +45,6 @@ function walk(dir) {
     visit(file);
   }
 }
-for (const dir of ["app", "components", "lib", "feeder", "scripts", "public"]) walk(dir);
+for (const dir of ["app", "components", "lib", "feeder", "scripts", "public", "test", "e2e", ".github"]) walk(dir);
 console.log(`Offline source lint: ${checked} files, ${errors} errors`);
 process.exitCode = errors ? 1 : 0;
