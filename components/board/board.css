@@ -1,0 +1,42 @@
+/* Styles added with the board split. Everything older is in app/globals.css. */
+
+/* The unit a search was for, on a job shown with all of its units. Drawn around
+   the badge, so it survives the stood-down fill and the just-added flash, and
+   underlined so it never rests on colour alone. */
+.badge.match {
+  /* Keeps the hidden words below inside their own badge: positioned against the
+     page, they would stretch the list's scroll area. */
+  position: relative;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  text-decoration-line: underline;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+.badge.stopped.match { text-decoration-line: underline line-through; }
+
+/* Said, not shown. */
+.board-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* What became of a notification's incident when there is no card to show. */
+.open-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-2);
+  color: var(--text);
+  font-size: 13px;
+}
+.open-notice .chip { min-height: 44px; min-width: 44px; }

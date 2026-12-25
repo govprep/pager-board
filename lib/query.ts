@@ -8,14 +8,44 @@ export function keysetFilter(before: string, column: "id" | "hash", key: string)
   return `received_at.lt.${time},and(received_at.eq.${time},${column}.lt.${filterLiteral(key)})`;
 }
 
+/**
+ * Text as a search compares it: lower case, with commas and runs of space all
+ * reading as one space. A page says "TEST ST,SUTTON" and the board displays
+ * "TEST ST" over "SUTTON", so neither a typed comma nor a missing one should
+ * decide whether an address is found.
+ */
+export function searchText(text: string): string {
+  return text.toLowerCase().replace(/[\s,]+/g, " ").trim();
+}
+
+/**
+ * The LIKE patterns that find a term however its separators were stored. `_`
+ * stands in for each gap, since stored addresses are usually "A,B". Where a comma
+ * was typed, "A, B" is asked for as well. A `_` can match a little more than a
+ * separator, which is fine: the board holds every result to searchText() itself.
+ */
+function searchPatterns(search: string): string[] {
+  const escaped = search.trim().replace(/^[\s,]+|[\s,]+$/g, "").replace(/[%_\\]/g, "\\$&");
+  if (!escaped) return [];
+  const patterns = [
+    escaped.replace(/[\s,]+/g, "_"),
+    escaped.replace(/[\s,]+/g, (gap) => (gap.includes(",") ? ",_" : "_")),
+  ];
+  return [...new Set(patterns)].map((p) => `%${p}%`);
+}
+
 export function incidentFilter(search?: string, before?: string, beforeId?: string): string | undefined {
-  const term = (search ?? "").trim().replace(/[%_\\]/g, "\\$&");
-  const searchFilter = term
-    ? ["incident_no", "type", "unit", "location", "raw"]
-      .map((column) => `${column}.ilike.${filterLiteral(`%${term}%`)}`).join(",")
-    : undefined;
+  const searchFilter = searchPatterns(search ?? "")
+    .flatMap((pattern) => ["incident_no", "type", "unit", "location", "raw"]
+      .map((column) => `${column}.ilike.${filterLiteral(pattern)}`))
+    .join(",") || undefined;
   const cursor = before && beforeId ? keysetFilter(before, "id", beforeId) : undefined;
   return searchFilter && cursor ? `and(or(${searchFilter}),or(${cursor}))` : searchFilter ?? cursor;
+}
+
+/** Same rule the parser holds a number to: one token with a digit in it. */
+export function isIncidentNumber(value: string): boolean {
+  return value.length <= 64 && /^\S+$/.test(value) && /\d/.test(value);
 }
 
 export function readPagination(params: URLSearchParams, keyName: "beforeId" | "beforeHash") {

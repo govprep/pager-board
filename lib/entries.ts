@@ -21,8 +21,6 @@ export function typeClass(type: string): string {
   return "default";
 }
 
-// True on Apple platforms (iPhone/iPad/iPod, plus macOS — modern iPadOS reports
-
 /** Every resource named in a unit string, as separate badges. */
 // Split a unit string into the badges to display. FRNSW labels are
 // "<number> STATION NAME" (e.g. "428 QUEANBEYAN") and must stay as a single
@@ -49,6 +47,15 @@ export function splitAddress(loc: string): { street: string; locality: string } 
     street: parts[0]?.trim() ?? "",
     locality: parts.slice(1).join(", ").trim(),
   };
+}
+
+/**
+ * The job a row belongs to. Rows without an incident number are each a job of
+ * their own: a blank (or whitespace) number is a missing fact, not one that two
+ * rows can share, so falling back to the row's id keeps them apart.
+ */
+export function jobKey(inc: Incident): string {
+  return inc.incidentNo.trim() || inc.id;
 }
 
 // Combine two row lists, keyed by id (unique per incident+unit), newest first.
@@ -122,7 +129,7 @@ export function mergeEntries(rows: Incident[]): Entry[] {
     { key: string; inc: Incident; units: Joined[]; startedAt: string; typedBy: Incident }
   >();
   for (const [seq, i] of rows.entries()) {
-    const key = i.incidentNo || i.id;
+    const key = jobKey(i);
     let entry = map.get(key);
     if (!entry) {
       entry = { key, inc: i, units: [], startedAt: i.receivedAt, typedBy: i };
