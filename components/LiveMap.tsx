@@ -168,7 +168,11 @@ export default function LiveMap({
           {(selected || selectedWeather) && (
             <div className={`map-card-stack${selected && selectedWeather ? " both" : ""}`}>
               {selected && (
+                // Keyed so a second job opening over the first is a new card:
+                // the fade-out is CSS, and on a reused element it would carry on
+                // from the first job's and hide the second early.
                 <JobCard
+                  key={selected.entry.key}
                   placed={selected}
                   now={now}
                   auto={autoCard}
