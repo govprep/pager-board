@@ -74,25 +74,29 @@ tr.date-row td {
   border-bottom: 1px solid var(--border-2);
 }
 
-tbody tr.data-row { border-bottom: 1px solid var(--border); }
-tbody tr.data-row:hover { background: var(--surface-2); }
+/* The resting background is a variable so the flash below can fade from it and
+   back to it by name, hovered or not. */
+tbody tr.data-row {
+  --row-off-bg: transparent;
+  background: var(--row-off-bg);
+  border-bottom: 1px solid var(--border);
+}
+tbody tr.data-row:hover { --row-off-bg: var(--surface-2); }
 tbody td { padding: 10px 14px; vertical-align: middle; }
 
 /* The whole row opens the incident, not just the number in it — on a phone that
    number is a small target, which is a miss about as often as a hit. Controls
    inside the row (Maps) still do their own thing; see the handler in BoardRow.tsx. */
 tbody tr.data-row.clickable { cursor: pointer; }
-tbody tr.data-row.clickable:active { background: var(--surface-2); }
+tbody tr.data-row.clickable:active { --row-off-bg: var(--surface-2); }
 
 /* …and a job that has just been paged, or one already on the board that has just
    changed under it — a re-type, a fuller or corrected address, a resource added
-   or stood down. Three hard blue blinks on a 1.12s step-end beat: 420ms as it
-   stands, then 700ms blue, three times.
+   or stood down. Three blue blinks on an 800ms beat: 300ms as it stands, a
+   100ms fade up, 300ms held blue, a 100ms fade back. The fades take the harshness
+   off the edges; the hold at full blue is what keeps it a flash, not a glow.
 
-   The odd-looking 1.12s is chosen so the 37.5% split lands on whole
-   milliseconds — 1.1s would put the switch at 412.5ms.
-
-   Three and not two, held longer each: the row is asking to be noticed by
+   Three and not two: the row is asking to be noticed by
    someone who may not be looking at the board at all, and two short blinks are
    easy to miss entirely and — worse — easy to catch only the tail of, which
    reads as a glitch rather than as a signal. Three is past the point where a
@@ -105,22 +109,22 @@ tbody tr.data-row.clickable:active { background: var(--surface-2); }
    legible in the row itself — the new type, the address that filled in, the badge
    blinking against the row (below).
 
-   No 0%/100% frame is declared: the implicit ones are the row's own styling, so
-   the off half is whatever the row already looks like (including hovered) and
-   there's no fade at either end.
+   Every beat starts and ends on the row's own background, so nothing jumps when
+   the class comes off.
 
    Total duration is mirrored by FLASH_MS in components/board/use-flash.ts, which removes the
    class — keep the two in step. */
 @keyframes row-new-pulse {
-  37.5% { background-color: var(--row-new-bg); }
+  0%, 37.5%, 100% { background-color: var(--row-off-bg); }
+  50%, 87.5% { background-color: var(--row-new-bg); }
 }
 tbody tr.data-row.arrived,
-tbody tr.data-row.changed { animation: row-new-pulse 1120ms step-end 3; }
+tbody tr.data-row.changed { animation: row-new-pulse 800ms linear 3; }
 
 /* Turned down, not off — one blink across the same window. */
 @media (prefers-reduced-motion: reduce) {
   tbody tr.data-row.arrived,
-  tbody tr.data-row.changed { animation: row-new-pulse 3360ms step-end 1; }
+  tbody tr.data-row.changed { animation: row-new-pulse 2400ms linear 1; }
 }
 
 /* incident number */
@@ -222,9 +226,7 @@ tbody tr.data-row.changed { animation: row-new-pulse 1120ms step-end 3; }
 .cs-cell { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .badge {
   /* The badge's resting colours, restated as variables so the flash below can
-     return to them by name. A keyframe can say "whatever this element already
-     looks like" only at its implicit first and last frames, and a counter-phase
-     flash has to say it in the middle. `.stopped` re-points them, so a resource
+     return to them by name partway through its beat. `.stopped` re-points them, so a resource
      that arrives already stood down blinks back to its red rather than to a
      plain badge it has never looked like. */
   --badge-off-bg:     var(--badge-bg);
@@ -264,49 +266,43 @@ tbody tr.data-row.changed { animation: row-new-pulse 1120ms step-end 3; }
   text-decoration-color: rgba(252, 165, 165, 0.6);
 }
 
-/* …and a resource that has only just been added to the job: three hard blue
+/* …and a resource that has only just been added to the job: three blue
    flashes, blue because red on this board means stood down.
 
-   `step-end` is what makes it a flash rather than a glow — the value jumps
-   between the two states and holds, with no fade at either end. Each blink is
-   held long enough to read the badge underneath it, and the gap is the short
-   half: three long flashes separated by a beat, not a slow throb.
+   The beat is the row's, taken in turns. Adding a resource is a change to the
+   job, so the row is flashing too (above), and this badge has the first half of
+   every 800ms beat: up over 100ms, held blue for 200ms, then a 100ms crossfade as
+   the row fills in behind it and the badge goes back to its own colours. So the
+   two are never fully blue together. On a job running six appliances that is the
+   whole point: the row says the job changed, and the one badge out of step with
+   it says which resource is the change.
 
-   The beat is the row's, run backwards. Adding a resource is a change to the job,
-   so the row is flashing too (above), and this badge takes the opposite half of
-   every 1.12s iteration: blue for the row's first 420ms, its own colours for the
-   700ms the row spends blue. So the badge is never doing what the row is doing —
-   it lights first against a row that hasn't, then goes dark and punches a hole in
-   the blue as the row fills in behind it. On a job running six appliances that is
-   the whole point: the row says the job changed, and the one badge out of step
-   with it says which resource is the change.
-
-   Hence the explicit frames, where the row's keyframe needs none. The off half
-   lands mid-animation rather than at either end, so it can't be left implicit —
-   it names the badge's resting colours through --badge-off-*, which `.stopped`
-   re-points for a resource that arrives already stood down.
+   Both start and end each beat at rest, so the handover is the only place they
+   overlap and nothing jumps when the class comes off. The off half names the
+   badge's resting colours through --badge-off-*, which `.stopped` re-points for
+   a resource that arrives already stood down.
 
    Total duration is mirrored by FLASH_MS in components/board/use-flash.ts, which removes the
    class — keep the two in step. */
 @keyframes unit-added-pulse {
-  0% {
-    background-color: var(--badge-added-bg);
-    border-color: var(--badge-added-border);
-    color: var(--badge-added-text);
-  }
-  37.5% {
+  0%, 50%, 100% {
     background-color: var(--badge-off-bg);
     border-color: var(--badge-off-border);
     color: var(--badge-off-text);
   }
+  12.5%, 37.5% {
+    background-color: var(--badge-added-bg);
+    border-color: var(--badge-added-border);
+    color: var(--badge-added-text);
+  }
 }
-.badge.added { animation: unit-added-pulse 1120ms step-end 3; }
+.badge.added { animation: unit-added-pulse 800ms linear 3; }
 
 /* Turned down, not off — the badge still has to announce itself, so reduced
-   motion gets a single blink across the same window instead of three. Still the
-   inverse of the row, which is turned down the same way. */
+   motion gets a single blink across the same window instead of three. Still ahead
+   of the row, which is turned down the same way. */
 @media (prefers-reduced-motion: reduce) {
-  .badge.added { animation: unit-added-pulse 3360ms step-end 1; }
+  .badge.added { animation: unit-added-pulse 2400ms linear 1; }
 }
 
 /* Every resource sent has been stood down: the whole job is off. */
