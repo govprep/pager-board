@@ -368,9 +368,9 @@ real is re-paged as a structure fire. Both land as *changes to a row already on
 the board*, which is exactly the kind of change someone who has read that row
 will never look at again. So the board points at them:
 
-- **Anything about the job changes** → *the row* blinks blue three times — hard
-  on, hard off, no fade, 700ms blue with a 420ms gap (`tr.data-row.changed` in
-  `globals.css`, `FLASH_MS` in `components/board/use-flash.ts`). Three and not two
+- **Anything about the job changes** → *the row* blinks blue three times on
+  an 800ms beat, with 100ms fades either side of the blue (`tr.data-row.changed` in
+  `app/styles/board.css`, `FLASH_MS` in `components/board/use-flash.ts`). Three and not two
   because the row is trying to catch someone who isn't looking at the board: a
   glance that arrives late still sees the pattern repeat. A re-type, an address
   that comes through fuller or corrected, a resource added, a resource stood down:
@@ -378,9 +378,9 @@ will never look at again. So the board points at them:
   "this is different from the last time you looked" is a single question and
   shouldn't need two vocabularies to answer. Blue, because red on this board
   means a resource has been *stood down*.
-- **A resource is added** → *that badge* blinks too, on the row's beat run
-  backwards: blue while the row is dark, its own colours through the 700ms the
-  row spends blue (`.badge.added`). Being the one thing on the row out of step
+- **A resource is added** → *that badge* blinks too, taking turns with the
+  row: blue for the first half of each beat, then crossfading back to its own
+  colours as the row turns blue (`.badge.added`). Being the one thing on the row out of step
   with it is what makes it findable — on a job already running six appliances,
   the row says the job changed and the badge says which resource is the change.
 - Changes are diffed against what the board *draws*, not against the rows behind

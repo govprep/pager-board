@@ -15,10 +15,10 @@ const PULSE_MS = 120_000;
 const TOAST_MS = 20_000;
 
 // How long a resource that has just joined a job flashes on its card: three
-// 1.12s blinks, in step with the `unit-added-pulse` animation in globals.css
+// 800ms blinks, in step with the `unit-added-pulse` animation in board.css
 // that the board's badges use. Same idiom in both places — on this app, that
 // blue means "this is new".
-const FLASH_MS = 3360;
+const FLASH_MS = 2400;
 
 // What has just changed, and the ways the map says so.
 export function useNewJobs(

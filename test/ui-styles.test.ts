@@ -111,3 +111,15 @@ test("the manifest's icons exist at the size it says", () => {
   assert.match(read("public/sw.js"), /badge: "\/badge-96\.png"/);
   assert.equal(size("public/badge-96.png"), "96x96");
 });
+
+// The class is taken off on a timer, not on animationend, so a timer shorter
+// than its animation cuts the last fade off and a longer one overstays it.
+test("the flash timers match the animations they clear", () => {
+  const timers = ["components/board/use-flash.ts", "components/map/use-new-jobs.ts"]
+    .map((path) => Number(/const FLASH_MS = ([\d_]+);/.exec(read(path))?.[1].replaceAll("_", "")));
+  const runs = [...css("app/styles/board.css").matchAll(/animation: (row-new-pulse|unit-added-pulse) (\d+)ms linear (\d+);/g)];
+  assert.deepEqual(runs.map((m) => m[1]).sort(), ["row-new-pulse", "row-new-pulse", "unit-added-pulse", "unit-added-pulse"]);
+  for (const [rule, , ms, times] of runs) {
+    for (const timer of timers) assert.equal(Number(ms) * Number(times), timer, rule);
+  }
+});
