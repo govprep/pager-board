@@ -1,0 +1,162 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  # Advisories appear without anyone pushing.
+  schedule:
+    - cron: "17 20 * * 0"
+  workflow_dispatch:
+
+# Read-only, and no job is given a secret: everything runs on made-up values.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  # The major the feeder host runs. Some dependencies behave differently by major.
+  NODE_VERSION: "22"
+
+# Actions are pinned to commits; the comment is the release that commit is.
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+
+  typecheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # Everything. `npm run test:local` leaves out the *.sql.test.ts files, which
+      # start a real Postgres and don't fit on the feeder host.
+      - run: npm test
+      # This is the only place those run, so make sure they did: a skipped or
+      # missing SQL test is a failure here, not a quiet pass.
+      - name: Confirm the SQL tests ran
+        run: node --conditions=react-server --import tsx --test --test-reporter=./.github/none-skipped.mjs test/*.sql.test.ts
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://ci.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-anon-key
+      SUPABASE_SERVICE_ROLE_KEY: ci-service-role-key
+      SUPABASE_JWT_SECRET: ci-only-jwt-secret-of-at-least-32-characters
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache
+          key: next-build-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-build-${{ hashFiles('package-lock.json') }}-
+      - run: npm ci
+      # As deployed today: no CSP_ENFORCE, so the full policy only reports.
+      - run: npm run build
+      - name: Check the headers the build recorded
+        run: |
+          node -e '
+            const { headers } = require("./.next/routes-manifest.json");
+            const all = Object.fromEntries(headers.flatMap((rule) => rule.headers.map(({ key, value }) => [key, value])));
+            const need = (key, text) => { if (!all[key]?.includes(text)) throw new Error(`${key}: ${all[key]}`); };
+            need("Content-Security-Policy-Report-Only", "wss://ci.supabase.co");
+            need("Content-Security-Policy", "frame-ancestors");
+            need("Strict-Transport-Security", "max-age=");
+          '
+
+  # The proof the full Content-Security-Policy is safe to enforce: this builds
+  # with it enforced and any violation on any screen fails the test.
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Find the Playwright version
+        id: playwright
+        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # Downloads only what the cache lacks; the system libraries are never cached.
+      - run: npx playwright install --with-deps chromium
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache
+          key: next-e2e-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-e2e-${{ hashFiles('package-lock.json') }}-
+      - run: npm run test:e2e
+      # Traces hold only the made-up data in e2e/support/fixtures.ts.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
+
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # npm audit exits non-zero for any finding; the gate decides what matters.
+      - run: |
+          npm audit --json > audit.json || true
+          node .github/audit-gate.mjs < audit.json
