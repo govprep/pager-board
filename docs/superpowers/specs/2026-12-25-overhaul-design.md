@@ -75,7 +75,8 @@ deploy by the owner, so old code must survive it and new code may rely on it.
 - `POST /api/push/test` → `{ id }`, rate limited 5/10 min per device.
 - `GET /api/push/status` → `{ lastSuccessAt, lastFailureAt, lastError, recent: [{ id, kind, title, status, createdAt, sentAt }] }` (own device, newest 10).
 - lib/push-client.ts exports `disableAlerts(): Promise<void>`, which never throws
-  (best effort). access calls it on sign-out BEFORE dropping the session.
+  (best effort). access calls it on sign-out AFTER the session has ended (which
+  removes the server side), so a sign-out that fails changes nothing.
 - Tap: the service worker messages `{type:"open-incident", incidentNo}` only to a
   client at path `/`; otherwise navigates one to the deep link; else opens it.
 

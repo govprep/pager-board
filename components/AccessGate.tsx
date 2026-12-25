@@ -11,6 +11,8 @@ import {
   COOKIES_BLOCKED, enrol, openSessionChannel, signOutDevice, startSession,
 } from "@/lib/access-client";
 import ConfirmDialog from "@/components/admin/ConfirmDialog";
+import SavedBoard from "@/components/board/SavedBoard";
+import { allowSavedBoard, forgetSavedBoard } from "@/components/board/saved-board";
 
 const REFRESH_MS = 45 * 60 * 1000;
 const RETRY_MS = 10 * 1000;
@@ -143,6 +145,7 @@ export default function AccessGate({
           if (problem) {
             delay = null;
             clearAccess();
+            forgetSavedBoard();
             setCodeInput(code);
             setError(problem);
             setPhase("need-code");
@@ -157,6 +160,7 @@ export default function AccessGate({
         if (session.status === "none" || session.status === "revoked") {
           delay = null; // nothing to retry until there's a new code
           clearAccess();
+          forgetSavedBoard();
           if (justEnrolled.current && session.status === "none") setError(COOKIES_BLOCKED);
           // Clears a "can't connect" from while we were trying, but not a message
           // the code form is already showing.
@@ -176,6 +180,7 @@ export default function AccessGate({
         failedSinceExpiry = 0;
         setAccessToken(session.accessToken, expiresAt);
         setSessionInfo({ label: session.label, isAdmin: session.isAdmin });
+        allowSavedBoard();
         setError(null);
         setPhase("authed");
         delay = REFRESH_MS;
@@ -240,6 +245,7 @@ export default function AccessGate({
     if (!(await signOutDevice(disableAlerts))) {
       return "Couldn't sign out, so this device is still signed in and its alerts haven't changed. Check your connection and try again.";
     }
+    forgetSavedBoard();
     channel.current?.announce("signed-out");
     setConfirmingSignOut(false);
     setError(null);
@@ -248,7 +254,7 @@ export default function AccessGate({
   }
 
   if (phase === "checking") {
-    return (
+    const waiting = (
       <div className="auth-screen" role="status" aria-live="polite">
         <div className="auth-card">
           <p className="auth-title">Connecting to BelterHub</p>
@@ -256,6 +262,8 @@ export default function AccessGate({
         </div>
       </div>
     );
+    // No answer yet is not a "no": with no connection, show the last board, marked.
+    return view === "board" ? <SavedBoard failed={error !== null}>{waiting}</SavedBoard> : waiting;
   }
   if (phase === "authed") {
     if (view === "raw") return <RawFeed />;

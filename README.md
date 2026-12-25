@@ -348,7 +348,7 @@ Two separate misplacements, and neither is obvious from the dashboard:
 
 Supabase cannot change a project's region in place; it means a new project and a
 cutover. Nothing here uses Supabase Auth, Storage or Edge Functions, and
-`public/sw.js` caches nothing, so the moving parts are the seven tables, the
+`public/sw.js` never caches `/api`, so the moving parts are the seven tables, the
 `record_pager_messages()` function, the Realtime publication, and four
 environment variables. Device enrolment survives, because the credential is a
 row in `member_devices` rather than anything Supabase issues.
@@ -370,7 +370,7 @@ will never look at again. So the board points at them:
 
 - **Anything about the job changes** → *the row* blinks blue three times — hard
   on, hard off, no fade, 700ms blue with a 420ms gap (`tr.data-row.changed` in
-  `globals.css`, `FLASH_MS` in `components/PagerBoard.tsx`). Three and not two
+  `globals.css`, `FLASH_MS` in `components/board/use-flash.ts`). Three and not two
   because the row is trying to catch someone who isn't looking at the board: a
   glance that arrives late still sees the pattern repeat. A re-type, an address
   that comes through fuller or corrected, a resource added, a resource stood down:
@@ -514,9 +514,9 @@ already uses. Without one the page says so and points back at the board.
 
 ## Phone alerts: choosing your areas
 
-Tapping **🔔 Alerts on** in the header opens the area picker. A device either
-gets **everything** (the default, and what every already-subscribed device keeps
-doing) or only the areas it picks. Preferences live per *device*, not per member
+Tapping the bell in the header (**🔔 Alerts on** on a wide screen) opens alert
+settings. A device either gets **everything** (the default, and what every
+already-subscribed device keeps doing) or only the areas it picks. Preferences live per *device*, not per member
 — a phone and a tablet on the same invite code can watch different areas.
 
 Areas are chosen two ways, because the agencies page differently:
@@ -564,6 +564,48 @@ The FRNSW station list (`lib/frnsw-stations.ts`) is the full 335-station index
 from [fire.nsw.gov.au](https://www.fire.nsw.gov.au/contact/contact-details/locations/station-index),
 verified against every turnout number the live feed has actually paged.
 
+### What else is in there
+
+- **Are alerts reaching this device?** shows the last alert delivered and the last
+  problem, and **Send test alert** sends one through the real feeder. It tells
+  "the notification service took it" from "this phone showed it".
+- **Quiet hours** are off unless turned on. Callouts inside them are dropped, not
+  saved for later; they still appear on the board.
+- **Daily fire danger summary** is a separate opt-in.
+- **Turn alerts off** keeps the areas for next time. Signing out forgets them.
+
+On an iPhone or iPad alerts need the app on the Home Screen and iOS 16.4 or later.
+The bell explains how, as it does when notifications have been blocked.
+
+### My areas on the board
+
+The board's **All / My areas** switch uses these same areas, by the same rules
+(`wantsIncident()` in `lib/alert-prefs.ts`), so a job is in *My areas* exactly when
+it would have rung this phone. **All** is the default. The switch is remembered on
+the device; the agency and stood-down filters are not.
+
+Nothing is hidden quietly. The board counts what the view leaves out ("3 more
+outside your areas in the last hour"), and a device with no areas chosen, or whose
+areas can't be loaded, is shown every job and told why.
+
+There is no "active" filter because the pager can't support one: most jobs end
+without a message. What it does carry is stand-downs, so a job can be hidden once
+every resource sent to it has been stood down.
+
+### Opening it with no signal
+
+The app opens without a connection and shows the last board it saw, under a banner
+reading "Offline, last updated 14:32".
+
+- The service worker (section 5 of `public/sw.js`) keeps the board's empty page and
+  its scripts. The network goes first every time, so a deploy is never stuck behind
+  the kept copy, and nothing under `/api` is ever stored.
+- The jobs are kept by the page (`components/board/saved-board.ts`): the newest 200
+  rows, for up to 24 hours, only while the server says this device is signed in.
+  Signing out, or being turned off, deletes them at the next answer from the server.
+
+The icons are drawn from `public/logo.jpg` by `node scripts/icons.mjs`.
+
 ### When the areas don't seem to be respected
 
 `npm run alerts` lists every enrolled phone and exactly what it's set to;
@@ -574,8 +616,8 @@ phone ends up buzzing for somewhere it never asked for:
 - **The feeder is on old code.** The filtering lives in `feeder/push.ts`, in the
   long-running feeder process — not in the web app. A feeder started before the
   area picker shipped keeps pushing everything to everyone no matter what the
-  picker saves. On startup it now logs `[push] enabled — area filtering on`;
-  no line, no filtering. Restart it.
+  picker saves. On startup it logs `[push] enabled — per-device ledger, area
+  filtering on, …`; no line, no filtering. Restart it.
 - **The device never chose.** Anything enrolled before the picker existed sits on
   `alert_all` — a default, not a choice. The board now opens the picker once,
   unprompted, on such a device; `npm run alerts` shows them as
@@ -583,10 +625,10 @@ phone ends up buzzing for somewhere it never asked for:
   one loose.
 - **The device has a stale twin.** Push services rotate endpoints, and the old
   row used to stay behind on its own preferences, pushing alongside the new one —
-  one phone, two subscriptions, only one of them narrowed. Subscribing now names
-  the device (a SHA-256 of its invite token, in `device_key`), carries its chosen
-  areas onto the new endpoint and deletes the old row. Rows written before this
-  have no `device_key` and can't be paired up retroactively — `forget` them.
+  one phone, two subscriptions, only one of them narrowed. Subscribing now carries
+  the device's chosen areas onto the new endpoint and deletes its old rows
+  (`adopt_push_endpoint()`). Rows from before devices were recorded can't be paired
+  up retroactively — `forget` them.
 
 Backfill is the fourth source of unwanted buzzing, and isn't about areas at all:
 re-scraping history re-upserts old rows with no `pushed_at`, and each one rings
@@ -621,15 +663,30 @@ app/
   map/page.tsx          the live map, behind the same gate
   api/incidents/route.ts GET (list) + POST (ingest raw lines)
   api/raw/route.ts      GET the raw feed (search + status filter, keyset paged)
-  api/push/prefs/route.ts GET/PUT a device's alert areas
+  admin/page.tsx        people and devices, for admins
+  globals.css           imports styles/, in cascade order
+  styles/               the app's styles, one file per screen or part
+  api/push/prefs/route.ts GET/PUT a device's alert areas and quiet hours
   api/push/subscribe/route.ts enrol a device, retiring the endpoint it replaced
 components/
-  AccessGate.tsx        per-device invite gate; picks board, raw feed or map
-  PagerBoard.tsx        client UI: filtering, facets, live polling
+  AccessGate.tsx        per-device invite gate; picks board, raw feed, map or admin
+  PagerBoard.tsx        the incident board; puts together what's in board/
+  board/                its parts: header, rows, card, search, live data
+    board-view.ts       which jobs are shown: My areas, filters, what's hidden
+    saved-board.ts      the last board, kept for opening offline
+    SavedBoard.tsx      …and how it is shown
+    use-flash.ts        what has just changed, and flashes
+  RegisterWorker.tsx    installs public/sw.js on every device
+  EnableAlerts.tsx      the bell
   RawFeed.tsx           client UI: the unfiltered stream
   LiveMap.tsx           client UI: the last few hours, on a map
   IncidentMap.tsx       the single-job map inside the incident card
-  AlertPrefs.tsx        the area picker modal (LGAs + FRNSW stations)
+  map/                  the live map's parts
+  admin/                the admin page's parts
+  AlertPrefs.tsx        alert settings: areas, quiet hours, test, turn off
+public/
+  sw.js                 service worker: alerts, and opening offline
+  manifest.webmanifest  what makes it installable
 lib/
   types.ts              Incident + PagerMessage shapes (map 1:1 to Supabase tables)
   parser.ts             raw pager line -> Incident (forgiving)

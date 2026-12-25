@@ -10,6 +10,7 @@ import { onAccessToken } from "@/lib/session-client";
 import type { LiveState } from "@/components/LiveDot";
 import { PAGE_SIZE, fetchPage, type GetToken } from "./api";
 import { LiveLog, foldLive, foldPage, patchKnown, type LiveEvent } from "./live-rows";
+import { saveBoard } from "./saved-board";
 
 // How long to wait before re-reading the board after a change that can't be
 // applied from its own payload. Long enough that a wipe — one event per deleted
@@ -31,6 +32,9 @@ export function useBoardData(getToken: GetToken) {
   const [loading, setLoading] = useState(true);
   const [feedError, setFeedError] = useState("");
   const [pageError, setPageError] = useState(false);
+  // When the server was last read successfully; 0 is never. What the board says
+  // its age is, whenever it can't be sure of being current.
+  const [updatedAt, setUpdatedAt] = useState(0);
   const refreshSequence = useRef(0);
   const refreshFailed = useRef(false);
   // The newest row of the last page folded in, or null before the first. See foldPage.
@@ -67,6 +71,13 @@ export function useBoardData(getToken: GetToken) {
   useEffect(() => { incidentsRef.current = incidents; }, [incidents]);
   const moreRemain = (more: boolean) => { hasMoreRef.current = more; setHasMore(more); };
 
+  // Keep a copy for opening without a connection. On each good read, not on each
+  // change: the age it is shown with has to be one the server vouched for.
+  useEffect(() => {
+    if (updatedAt) saveBoard(incidents, updatedAt);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [updatedAt]);
+
   const subscribe = useCallback((listener: (event: LiveEvent) => void) => {
     listeners.current.add(listener);
     return () => { listeners.current.delete(listener); };
@@ -90,6 +101,7 @@ export function useBoardData(getToken: GetToken) {
     if (!page) { setFeedError("Couldn't refresh incidents. Check your connection and try again."); return; }
     setFeedError("");
     setRefreshes((n) => n + 1);
+    setUpdatedAt(Date.now());
     const whole = page.length < PAGE_SIZE;
     const top = topRef.current;
     const { reset } = foldPage([], page, { whole, top });
@@ -218,6 +230,7 @@ export function useBoardData(getToken: GetToken) {
     document.addEventListener("visibilitychange", onVisible);
     document.addEventListener("visibilitychange", onReturn);
     window.addEventListener("focus", onVisible);
+    window.addEventListener("online", onVisible);
     window.addEventListener("pageshow", onVisible);
     // A read that gave up waiting for a session needn't wait for the heartbeat too.
     const offToken = onAccessToken(() => { if (refreshFailed.current) void refresh(); });
@@ -234,13 +247,14 @@ export function useBoardData(getToken: GetToken) {
       document.removeEventListener("visibilitychange", onVisible);
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("focus", onVisible);
+      window.removeEventListener("online", onVisible);
       window.removeEventListener("pageshow", onVisible);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return {
-    incidents, loading, feedError, live, refresh,
+    incidents, loading, feedError, updatedAt, live, refresh,
     hasMore, loadingMore, pageError, loadMore,
     pagedInRef, subscribe, liveLog, patchLoaded, refreshes, gaps,
   };

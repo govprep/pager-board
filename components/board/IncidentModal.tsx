@@ -30,7 +30,7 @@ export default function IncidentModal({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      {/* The fixed height applies only on the message log — see globals.css. */}
+      {/* The fixed height applies only on the message log — see app/styles/dialog.css. */}
       <div
         ref={dialogRef}
         role="dialog"

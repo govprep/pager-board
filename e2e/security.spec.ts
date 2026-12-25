@@ -1,6 +1,8 @@
 import { db, expect, signIn, test } from "./support/fixtures";
 
 test.describe("security headers", () => {
+  test.use({ serviceWorkers: "allow" });
+
   test("every kind of response carries them", async ({ request }) => {
     for (const path of ["/", "/map", "/raw", "/sw.js", "/api/incidents"]) {
       const headers = (await request.get(path)).headers();

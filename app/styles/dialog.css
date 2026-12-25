@@ -1,0 +1,341 @@
+/* ── incident modal ──────────────────────────────────── */
+.modal-overlay {
+  position: fixed;
+  /* Sit below the topbar so the logo/header stay visible — at whatever height the
+     topbar actually is. It was pinned to the desktop 50px, which on a phone (where
+     the header wraps to two rows) started the overlay part-way up the header, and
+     in the installed app ignored the status-bar inset on top of that. Topbar.tsx
+     measures the header and publishes --topbar-h. */
+  top: var(--topbar-h);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    24px
+    max(24px, env(safe-area-inset-right, 0px))
+    max(24px, env(safe-area-inset-bottom, 0px))
+    max(24px, env(safe-area-inset-left, 0px));
+}
+/* Shared by the incident card and the alert-preferences dialog: content-sized,
+   scrolling as a whole once it runs out of room. */
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  width: 100%;
+  max-width: 520px;
+  max-height: calc(100dvh - var(--topbar-h) - 48px);
+  overflow-y: auto;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+/* The incident card has tabs. On Details it behaves like any other modal —
+   sized by its content, no scrollbar of its own — and only falls back to
+   scrolling as a whole if a short window can't fit it. */
+.incident-modal {
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+/* The message log is the exception: it's arbitrarily long, so on that tab the
+   card takes a definite height and the log scrolls inside it. `100%` is the
+   overlay's content box, so it still shrinks to fit a short window. */
+.incident-modal.on-messages {
+  height: min(620px, 100%);
+  overflow: hidden;
+}
+
+/* Title row + tab strip stay put either way. */
+.modal-top {
+  flex: none;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-2);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  background: var(--surface);
+}
+.modal-inc-group {
+  display: flex;
+  align-items: center;
+}
+.modal-inc {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.modal-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.modal-close {
+  min-width: 36px;
+  min-height: 36px;
+  font-size: 24px;
+  line-height: 1;
+  color: var(--text-2);
+}
+.modal-close:hover { color: var(--text); }
+
+.follow-btn {
+  background: var(--surface-2);
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+  flex: none;
+}
+.follow-btn:hover:not(:disabled) { border-color: var(--text-3); }
+.follow-btn:disabled { opacity: 0.6; }
+.follow-btn.on {
+  border-color: #fdba74;
+  color: #fdba74;
+}
+
+.modal-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 12px;
+}
+.modal-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.modal-tab:hover { color: var(--text); }
+.modal-tab.on { color: var(--text); border-bottom-color: var(--text); }
+.modal-tab-count {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px;
+}
+/* The details panel is never its own scroll container — it sets the card's
+   height, so it always shows in full. */
+.incident-modal .modal-body { flex: none; }
+/* The inactive tab's panel stays mounted (see IncidentModal.tsx). Needed explicitly:
+   an author `display` beats the browser's own [hidden] rule. */
+.modal-body[hidden] { display: none; }
+.messages-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.modal-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.modal-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.modal-value {
+  font-size: 14px;
+  color: var(--text);
+  line-height: 1.5;
+}
+/* The address field is a full-width row inside a column-flex field, so the
+   Maps chip has an edge to sit against. */
+.modal-field .addr-cell { width: 100%; align-items: flex-start; }
+.modal-field .addr-cell .modal-value { flex: 1 1 auto; min-width: 0; }
+
+/* ── incident card: message log ──────────────────────── */
+.msg-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 11px;
+  /* Keep each entry at its natural height — a flex column would otherwise
+     squash them all to fit rather than letting the list scroll. */
+  flex: none;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 6px;
+}
+.msg.standdown {
+  border-left-color: #dc2626;
+  background: rgba(127, 29, 29, 0.12);
+}
+.msg.dropped { border-left-color: var(--text-3); }
+.msg.dropped .raw-line { color: var(--text-2); }
+
+.msg-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* Pushes the sources/repeat count to the right of the meta row. */
+.msg-spacer { flex: 1 1 auto; }
+.msg-time {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.msg-origin { font-size: 12px; color: var(--text-2); }
+
+/* Loading / empty / error, centred in the panel the list would have filled. */
+.msg-note {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.incident-map {
+  position: relative;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border-2);
+  overflow: hidden;
+}
+.incident-map-canvas {
+  width: 100%;
+  height: 280px;
+}
+.map-fallback {
+  display: grid;
+  place-items: center;
+  min-height: 280px;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  color: var(--text-2);
+  text-align: center;
+}
+.feed-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+  padding: 10px max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
+  border-bottom: 1px solid var(--border-2);
+  color: var(--tag-fire-text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.modal-head-actions { flex-wrap: wrap; }
+.modal-head-actions .prefs-warn { max-width: 240px; }
+/* Live map switcher, floated over the canvas. */
+.map-style-toggle {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(20, 22, 28, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(6px);
+  z-index: 1;
+}
+.map-style-toggle button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 4px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.map-style-toggle button.active {
+  background: var(--text);
+  color: var(--bg);
+}
+/* Shown over the canvas while an address is being geocoded. */
+.map-locating {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(20, 22, 28, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(6px);
+}
+
+@media (max-width: 1000px), (pointer: coarse) {
+  .modal-close { min-width: 44px; min-height: 44px; margin: -6px -8px -6px 0; }
+  .follow-btn { min-height: 44px; font-size: 14px; }
+  .modal-tab { min-height: 44px; padding: 0 12px; font-size: 15px; }
+  .modal-value { font-size: 15px; }
+  .map-style-toggle button { min-height: 44px; padding: 0 14px; }
+  .msg-time, .msg-origin { font-size: 13px; }
+}
+@media (max-width: 700px) {
+  .modal-overlay {
+    padding: 12px 12px max(12px, env(safe-area-inset-bottom, 0px));
+  }
+}
+/* A phone on its side has little height, so spend it on the card. */
+@media (max-height: 500px) {
+  .modal-overlay { padding-top: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)); }
+  .incident-map-canvas, .map-fallback { height: 200px; min-height: 0; }
+}

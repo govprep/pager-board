@@ -32,7 +32,8 @@ export default function UnitBadge({
       }
     >
       {unit.name}
-      {match && <span className="board-sr-only"> (matches search)</span>}
+      {unit.stopped && <span className="sr-only"> (stood down)</span>}
+      {match && <span className="sr-only"> (matches search)</span>}
     </span>
   );
 }

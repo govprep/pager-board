@@ -1,0 +1,261 @@
+/* ── header ──────────────────────────────────────────────
+   Wide: worded controls on one row, wrapping rather than clipping when there are
+   too many for it.
+   1000px and down: the words become icons, and Raw feed and Sign out move into a
+   menu, so a tablet or a phone on its side still gets a single row.
+   700px and down: the search takes a second row.
+
+   `min-height` rather than `height`, because a wrapped header has to be allowed to
+   be taller than one row. The board measures it (Topbar.tsx) and publishes it as
+   --topbar-h for the incident card to sit below. The padding picks up the notch
+   insets, which are 0 except in the installed app. */
+.topbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: calc(50px + env(safe-area-inset-top, 0px));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-2);
+  flex: none;
+  padding: env(safe-area-inset-top, 0px) max(20px, env(safe-area-inset-right, 0px)) 0 max(20px, env(safe-area-inset-left, 0px));
+  gap: 8px 12px;
+  position: relative;
+  z-index: 60;
+}
+
+.brand { display: flex; align-items: center; flex: none; padding: 6px 0; }
+.brand img { height: 38px; width: auto; display: block; border-radius: 4px; }
+.topbar-spacer { flex: 1; }
+.topbar-break { display: none; }
+
+/* Both are rendered; the width picks which one shows. */
+.btn-icon { display: none; }
+
+/* The map's dot and clock are one readout, so they wrap as one. */
+.topbar-status { display: flex; align-items: center; gap: 8px; margin-left: auto; align-self: stretch; }
+
+/* Only there to be found by the board; its contents are the header's own items. */
+.alerts-slot { display: contents; }
+
+/* ── controls ────────────────────────────────────────── */
+.raw-btn,
+.back-btn,
+.alerts-btn,
+.alerts-on,
+.signout-btn,
+.menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.raw-btn:hover,
+.back-btn:hover,
+.alerts-btn:hover,
+.alerts-on:hover,
+.signout-btn:hover,
+.menu-btn:hover { border-color: var(--text-2); color: var(--text); }
+.alerts-btn { background: var(--surface-2); color: var(--text); }
+/* An offer to install, or a way to fix a refusal: a sentence, not a button. */
+.alerts-hint { flex: none; color: var(--text-2); font-size: 13px; }
+
+.header-menu,
+.menu-panel { display: contents; }
+.menu-btn { display: none; }
+
+/* ── search ──────────────────────────────────────────── */
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  width: 240px;
+  min-width: 0; /* the one item allowed to give ground when the header is tight */
+  padding: 0 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+}
+.search:focus-within { border-color: var(--text-2); outline: 2px solid var(--focus); outline-offset: 1px; }
+.search svg { width: 16px; height: 16px; color: var(--text-2); flex: none; }
+.search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-size: 14px;
+}
+.search input::placeholder { color: var(--text-3); }
+.search-clear {
+  align-self: stretch;
+  flex: none;
+  min-width: 32px;
+  margin-right: -10px;
+  color: var(--text-2);
+  font-size: 20px;
+  line-height: 1;
+}
+.search-clear:hover { color: var(--text); }
+
+/* ── clock and live readout ──────────────────────────── */
+.clock {
+  display: flex;
+  align-items: center;
+  /* `stretch`, not `height: 100%`: in a wrapped header `100%` resolves against
+     every row at once, which is what used to balloon the clock on iOS. */
+  align-self: stretch;
+  padding-left: 12px;
+  border-left: 1px solid var(--border-2);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: default;
+}
+/* Three shapes as well as three colours: a ring while joining, a disc while live,
+   a triangle when it has dropped. (Live is said by what it isn't, because its class
+   is "live live", which no selector can tell from "live".) */
+.live-dot { flex: none; width: 10px; height: 10px; border: 2px solid var(--text-2); border-radius: 50%; }
+.live:not(.connecting, .down) .live-dot { border-color: var(--live); background: var(--live); }
+.live.down { color: var(--live-down); }
+.live.down .live-dot {
+  width: 12px;
+  height: 11px;
+  border: 0;
+  border-radius: 0;
+  background: var(--live-down);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  /* Only the broken state moves. A healthy board shouldn't have anything
+     blinking on it: that's reserved for what wants looking at. */
+  animation: live-blink 1s step-end infinite;
+}
+@keyframes live-blink { 50% { opacity: 0.15; } }
+@media (prefers-reduced-motion: reduce) {
+  .live.down .live-dot { animation: none; }
+}
+
+@media (max-width: 1000px) {
+  .topbar {
+    min-height: 0;
+    padding:
+      calc(6px + env(safe-area-inset-top, 0px))
+      max(12px, env(safe-area-inset-right, 0px))
+      6px
+      max(12px, env(safe-area-inset-left, 0px));
+    gap: 6px;
+  }
+  .brand { padding: 0; margin-right: auto; }
+  .brand img { height: 32px; }
+  .topbar-spacer { display: none; }
+
+  /* Squares carrying an icon: 44px, the least a thumb reliably hits. */
+  .raw-btn,
+  .back-btn,
+  .alerts-btn,
+  .alerts-on,
+  .signout-btn,
+  .menu-btn { height: 44px; min-width: 44px; justify-content: center; font-size: 14px; }
+  .raw-btn,
+  .alerts-btn,
+  .alerts-on,
+  .menu-btn { width: 44px; padding: 0; color: var(--text); }
+  .btn-icon { display: block; width: 20px; height: 20px; flex: none; }
+  /* Clipped, not hidden: these are still the buttons' accessible names. The live
+     word is only clipped while all is well. When it isn't, it is worth the room. */
+  .raw-btn .btn-label,
+  .alerts-btn .btn-label,
+  .alerts-on .btn-label,
+  .live:not(.connecting, .down) .live-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .search { flex: 1 1 0; width: auto; height: 44px; }
+  .search input { font-size: 16px; } /* smaller, and iOS zooms the page in on focus */
+  .search-clear { min-width: 44px; }
+
+  .header-menu { display: block; position: relative; flex: none; }
+  .menu-btn { display: inline-flex; }
+  .menu-panel.open {
+    display: block;
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: 200px;
+    padding: 6px;
+    background: var(--surface-2);
+    border: 1px solid var(--control-border);
+    border-radius: 8px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7);
+  }
+  .menu-panel { display: none; }
+  .menu-panel .raw-btn,
+  .menu-panel .signout-btn {
+    display: flex;
+    justify-content: flex-start;
+    width: 100%;
+    gap: 12px;
+    padding: 0 12px;
+    border: none;
+    color: var(--text);
+    font-size: 16px;
+  }
+  .menu-panel .btn-label { position: static; width: auto; height: auto; clip-path: none; }
+}
+
+@media (max-width: 700px) {
+  /* Two deliberate rows:
+
+       [logo] ............. [map] [admin] [bell] [menu]
+       [search ....................] ● 14:23:07
+
+     .topbar-break is what divides them: a flex row breaks on width alone, and
+     `order` sorts items without ever starting a new line. At 320px, row 1 for an
+     admin comes to 289 of the 296px there is, which is why the logo is this size. */
+  .topbar { gap: 3px 6px; }
+  .brand img { height: 28px; }
+  .topbar-break { display: block; order: 1; flex: 0 0 100%; height: 0; }
+  .search,
+  .live,
+  .clock { order: 2; }
+  .live { margin-left: auto; }
+  .topbar-status .live { margin-left: 0; }
+  .clock { align-self: center; height: 32px; padding-left: 8px; font-size: 13px; }
+  /* The phone has a clock of its own; what's wrong with the board it can't say. */
+  .live:is(.connecting, .down) + .clock { display: none; }
+
+  /* The install prompt and the blocked notice get a row of their own, where they
+     can be read. */
+  .alerts-hint { order: 3; flex: 0 0 100%; }
+}
+
+/* A tablet or touch laptop wide enough for the words still needs the size. */
+@media (min-width: 1001px) and (pointer: coarse) {
+  .raw-btn, .back-btn, .alerts-btn, .alerts-on, .signout-btn, .search { height: 44px; }
+  .search-clear { min-width: 44px; }
+  .search input { font-size: 16px; }
+}

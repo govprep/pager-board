@@ -1,0 +1,154 @@
+:root {
+  --bg:       #000000;
+  --surface:  #0d0d0d;
+  --surface-2:#141414;
+  --border:   rgba(255,255,255,0.10);
+  --border-2: rgba(255,255,255,0.18);
+  /* the edge of something to press or type in: 3:1 against every surface */
+  --control-border: #757575;
+
+  --text:     #ffffff;
+  /* Both are for reading, in sun as well as in the dark: 4.5:1 on every surface,
+     and on a row mid-flash. test/ui-styles.test.ts holds them to it. */
+  --text-2:   #b4b4b4;
+  --text-3:   #969696;
+
+  /* type tags — solid, high contrast */
+  --tag-fire-bg:     #7f1d1d;
+  --tag-fire-text:   #fca5a5;
+  --tag-rescue-bg:   #78350f;
+  --tag-rescue-text: #fdba74;
+  --tag-hazmat-bg:   #713f12;
+  --tag-hazmat-text: #fde68a;
+  --tag-medical-bg:  #14532d;
+  --tag-medical-text:#86efac;
+  --tag-storm-bg:    #1e3a5f;
+  --tag-storm-text:  #93c5fd;
+  --tag-afa-bg:      #1f2937;
+  --tag-afa-text:    #9ca3af;
+  --tag-default-bg:  #1a1a1a;
+  --tag-default-text:#b4b4b4;
+
+  /* call sign badge */
+  --badge-bg:   #1a1a1a;
+  --badge-text: #e5e5e5;
+  --badge-border: rgba(255,255,255,0.15);
+
+  /* …and the same badge once that resource has been stood down */
+  --badge-stopped-bg:     #4c1111;
+  --badge-stopped-text:   #fca5a5;
+  --badge-stopped-border: #b91c1c;
+
+  /* …and the pulse a badge gives on the resource's first appearance */
+  --badge-added-bg:     #1e40af;
+  --badge-added-text:   #dbeafe;
+  --badge-added-border: #60a5fa;
+
+  /* …and the wash a whole row gives on the job's first appearance. The same blue
+     as the badge above — "new" reads as one colour on this board — but a row is a
+     hundred times the area of a badge, so it's the tint of that blue rather than
+     the blue itself.
+
+     Tinted from the *light* blue, not the navy the badge is filled with. A wall
+     board is read from across the room and out of the corner of an eye, where
+     brightness is most of what carries; a dark navy laid over a black row is
+     barely a brightness event at all. This composites about three times lighter,
+     and — being saturated rather than muted — it no longer lands on top of
+     --tag-storm-bg, which was the one tag a blue wash could swallow. */
+  --row-new-bg: rgba(96, 165, 250, 0.28);
+
+  /* live/degraded state of the Realtime feed */
+  --live:      #22c55e;
+  --live-down: #f59e0b;
+
+  /* keyboard focus ring */
+  --focus: #60a5fa;
+
+  /* Real height of the topbar, republished by Topbar.tsx whenever it changes —
+     it takes two rows on a phone and grows by the status-bar inset once the
+     PWA is installed, so the incident card can't assume the desktop 50px. This
+     is the fallback for the first paint and for pages that don't measure it. */
+  --topbar-h: 50px;
+
+  --btn:        #1d4ed8;
+
+  /* raw feed accent — terminal cyan against the otherwise monochrome board */
+  --accent:     #22d3ee;
+
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, Menlo, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  /* The board scrolls inside .list-wrap, so a pull past the top of that list was
+     reaching the document and firing the browser's own pull-to-refresh — which
+     reloads a live board that was already up to date. Contained on the vertical
+     axis only: `none` would also take the horizontal swipe-back gesture with it. */
+  overscroll-behavior-y: contain;
+}
+
+a { color: inherit; text-decoration: none; }
+button { font-family: inherit; cursor: pointer; background: none; border: none; color: inherit; }
+
+/* Touch feedback. The grey box iOS paints over a tapped control lags the tap by
+   ~100ms and outlives it, which reads as lag rather than as a response; the
+   :active rules below answer immediately instead. */
+a, button, label, tr { -webkit-tap-highlight-color: transparent; }
+button:active, .map-link:active, .chip:active { opacity: 0.62; }
+
+/* Keyboard focus. Every control here is a bare <button>, so without this there
+   was nothing at all to see when tabbing through the board. :focus-visible, so a
+   ring only appears for the keyboard and never on a mouse click. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.app {
+  height: 100vh;
+  height: 100dvh; /* fills the viewport so the topbar locks and only the list scrolls */
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  overflow: hidden;
+}
+/* What the topbar leaves: the list scrolls inside it, everything else stays put. */
+.board-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* Said, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── small controls ──────────────────────────────────── */
+.chip {
+  flex: none;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.chip:hover { border-color: var(--text-2); color: var(--text); }
+.chip.on { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 600; }
+/* Ticked as well as filled. The second line is the same mark with nothing for a
+   screen reader to say, which aria-pressed has already said. */
+.chip.on::before { content: "✓ "; content: "✓ " / ""; }
+@media (max-width: 1000px), (pointer: coarse) {
+  .chip { min-height: 44px; min-width: 44px; padding: 4px 14px; font-size: 14px; }
+}

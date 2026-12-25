@@ -1,0 +1,86 @@
+/* ── access code screen ────────────────────────────── */
+.auth-screen {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  padding:
+    max(24px, env(safe-area-inset-top, 0px))
+    max(16px, env(safe-area-inset-right, 0px))
+    max(24px, env(safe-area-inset-bottom, 0px))
+    max(16px, env(safe-area-inset-left, 0px));
+}
+.auth-card {
+  width: 100%;
+  max-width: 340px;
+  background: var(--surface);
+  border: 1px solid var(--border-2);
+  border-radius: 12px;
+  padding: 28px 24px;
+}
+.auth-logo {
+  display: block;
+  height: 44px;
+  width: auto;
+  margin: 0 auto 18px;
+  border-radius: 8px;
+}
+.auth-title {
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+  margin: 0 0 6px;
+}
+.auth-sub {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-align: center;
+  margin: 0 0 18px;
+}
+.auth-input {
+  width: 100%;
+  height: 44px;
+  background: var(--surface-2);
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  padding: 0 14px;
+  /* 16px, not 15: iOS Safari zooms the page in on any field smaller than that
+     when it takes focus, and never zooms back out — so the sign-in field left you
+     on a page 1.2× too wide before you'd typed a character. */
+  font-size: 16px;
+  color: var(--text);
+}
+.auth-input::placeholder { color: var(--text-3); }
+.auth-code {
+  text-align: center;
+  letter-spacing: 0.4em;
+  font-size: 20px;
+}
+.auth-error {
+  font-size: 14px;
+  color: #ff8a8a;
+  margin: 10px 0 0;
+}
+.auth-btn {
+  width: 100%;
+  height: 44px;
+  margin-top: 14px;
+  background: var(--text);
+  color: var(--bg);
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.auth-btn:disabled { opacity: 0.5; cursor: default; }
+.auth-link {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px 0;
+  font-size: 14px;
+  color: var(--text-2);
+  text-align: center;
+}
+.auth-link:hover { color: var(--text); }

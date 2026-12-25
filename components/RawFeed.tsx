@@ -255,8 +255,8 @@ export default function RawFeed() {
         </Link>
 
         <div className="raw-title">
-          Raw feed
-          <span className="raw-sub">unfiltered pager traffic</span>
+          <h1>Raw feed</h1>
+          <span className="raw-sub">Unfiltered pager traffic</span>
         </div>
 
         <div className="topbar-spacer" />
@@ -273,7 +273,7 @@ export default function RawFeed() {
 
         <label className="search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-            strokeLinecap="round" strokeLinejoin="round">
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" />
           </svg>
           <input
@@ -289,104 +289,106 @@ export default function RawFeed() {
         </label>
       </header>
 
-      <div className="raw-filters">
-        {FILTERS.map((f) => (
-          <button
-            key={f.key}
-            className={`chip${filter === f.key ? " on" : ""}`}
-            onClick={() => setFilter(f.key)}
-            aria-pressed={filter === f.key}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
+      <main className="board-main">
+        <div className="raw-filters" role="group" aria-label="Show">
+          {FILTERS.map((f) => (
+            <button
+              key={f.key}
+              className={`chip${filter === f.key ? " on" : ""}`}
+              onClick={() => setFilter(f.key)}
+              aria-pressed={filter === f.key}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
 
-      {error && <div className="feed-error" role="alert">{error} <button className="chip" onClick={() => void refresh()}>Retry</button></div>}
-      <div className="list-wrap" aria-busy={loading}>
-        <table className="raw-table">
-          <thead>
-            <tr>
-              <th style={{ width: 62 }}>Time</th>
-              <th style={{ width: 82 }}>Capcode</th>
-              <th style={{ width: 130 }}>Agency</th>
-              <th style={{ width: 190 }}>Unit</th>
-              <th>Message</th>
-              <th style={{ width: 150 }}>Src</th>
-            </tr>
-          </thead>
-          <tbody>
-            {grouped.map(([date, rows]) => (
-              <Fragment key={date}>
-                <tr className="date-row">
-                  <td colSpan={6}>{date}</td>
-                </tr>
-                {rows.map((m) => (
-                  <tr key={m.hash} className={`data-row raw-row ${m.status}`}>
-                    <td>
-                      <span className="time-cell">{fmt(m.receivedAt)}</span>
-                      {now && <span className="raw-age">{relativeAge(m.receivedAt, now)}</span>}
-                    </td>
-                    <td>
-                      {m.capcode
-                        ? <span className="capcode">{m.capcode}</span>
-                        : <span className="dim">·</span>}
-                    </td>
-                    <td>
-                      {m.agency
-                        ? <span className="agency-tag">{m.agency}</span>
-                        : <span className="dim">·</span>}
-                    </td>
-                    <td>
-                      {m.origin
-                        ? <span className="origin-cell">{m.origin}</span>
-                        : <span className="dim">·</span>}
-                    </td>
-                    <td>
-                      <div className="raw-line">
-                        {STATUS_TAG[m.status] && (
-                          <span className={`raw-status ${m.status}`}>{STATUS_TAG[m.status]}</span>
-                        )}
-                        {m.raw}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="cs-cell">
-                        {m.sources.length > 0
-                          ? m.sources.map((s) => <span key={s} className="badge">{s}</span>)
-                          : <span className="dim" title="Reconstructed from the board — predates the raw feed">·</span>}
-                        {m.seenCount > 1 && (
-                          <span
-                            className="seen-count"
-                            title={`Reported ${m.seenCount} times — last at ${fmt(m.lastSeenAt, true)}`}
-                          >
-                            ×{m.seenCount}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </Fragment>
-            ))}
-            {hasMore && (
-              <tr ref={sentinelRef} className="load-sentinel">
-                <td colSpan={6}>{pageError ? <button className="chip" onClick={() => void loadMore()}>Couldn't load earlier messages. Retry</button> : loadingMore ? "Loading earlier messages…" : ""}</td>
+        {error && <div className="feed-error" role="alert">{error} <button className="chip" onClick={() => void refresh()}>Retry</button></div>}
+        <div className="list-wrap" aria-busy={loading}>
+          <table className="raw-table" role="table" aria-label="Pager messages">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" style={{ width: 62 }}>Time</th>
+                <th role="columnheader" style={{ width: 82 }}>Capcode</th>
+                <th role="columnheader" style={{ width: 130 }}>Agency</th>
+                <th role="columnheader" style={{ width: 190 }}>Unit</th>
+                <th role="columnheader">Message</th>
+                <th role="columnheader" style={{ width: 150 }}>Src</th>
               </tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody role="rowgroup">
+              {grouped.map(([date, rows]) => (
+                <Fragment key={date}>
+                  <tr className="date-row" role="row">
+                    <td colSpan={6} role="cell">{date}</td>
+                  </tr>
+                  {rows.map((m) => (
+                    <tr key={m.hash} role="row" className={`data-row raw-row ${m.status}`}>
+                      <td role="cell">
+                        <span className="time-cell">{fmt(m.receivedAt)}</span>
+                        {now && <span className="raw-age">{relativeAge(m.receivedAt, now)}</span>}
+                      </td>
+                      <td role="cell">
+                        {m.capcode
+                          ? <span className="capcode">{m.capcode}</span>
+                          : <span className="dim">·</span>}
+                      </td>
+                      <td role="cell">
+                        {m.agency
+                          ? <span className="agency-tag">{m.agency}</span>
+                          : <span className="dim">·</span>}
+                      </td>
+                      <td role="cell">
+                        {m.origin
+                          ? <span className="origin-cell">{m.origin}</span>
+                          : <span className="dim">·</span>}
+                      </td>
+                      <td role="cell">
+                        <div className="raw-line">
+                          {STATUS_TAG[m.status] && (
+                            <span className={`raw-status ${m.status}`}>{STATUS_TAG[m.status]}</span>
+                          )}
+                          {m.raw}
+                        </div>
+                      </td>
+                      <td role="cell">
+                        <div className="cs-cell">
+                          {m.sources.length > 0
+                            ? m.sources.map((s) => <span key={s} className="badge">{s}</span>)
+                            : <span className="dim" title="Reconstructed from the board — predates the raw feed">·</span>}
+                          {m.seenCount > 1 && (
+                            <span
+                              className="seen-count"
+                              title={`Reported ${m.seenCount} times — last at ${fmt(m.lastSeenAt, true)}`}
+                            >
+                              ×{m.seenCount}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </Fragment>
+              ))}
+              {hasMore && (
+                <tr ref={sentinelRef} className="load-sentinel" role="row">
+                  <td colSpan={6} role="cell">{pageError ? <button className="chip" onClick={() => void loadMore()}>Couldn't load earlier messages. Retry</button> : loadingMore ? "Loading earlier messages…" : ""}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
 
-        {messages.length === 0 && !error && (
-          <div className="empty">
-            {loading
-              ? "Loading…"
-              : query
-                ? `No messages matching "${query}"`
-                : "No messages yet."}
-          </div>
-        )}
-      </div>
+          {messages.length === 0 && !error && (
+            <div className="empty">
+              {loading
+                ? "Loading…"
+                : query
+                  ? `No ${status ? "lines of this kind" : "messages"} matching “${query}”`
+                  : status ? "No lines of this kind yet." : "No messages yet."}
+            </div>
+          )}
+        </div>
+      </main>
     </div>
   );
 }

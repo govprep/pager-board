@@ -12,6 +12,7 @@ export default function BoardTable({
   flashing,
   onOpen,
   canLoadMore,
+  autoLoad,
   loadingMore,
   pageError,
   onLoadMore,
@@ -19,9 +20,15 @@ export default function BoardTable({
   jobs: Entry[];
   search: string;
   flashing: ReadonlyMap<string, FlashKind>;
-  onOpen: (entry: Entry) => void;
-  /** Older pages remain, and scrolling should fetch them. */
+  onOpen?: (entry: Entry) => void;
+  /** Older pages remain. */
   canLoadMore: boolean;
+  /**
+   * Fetch them by scrolling, rather than by a button. Off when the view or a
+   * filter is hiding jobs: a short list never fills the screen, so scrolling would
+   * go on to fetch the whole table looking for rows that may not exist.
+   */
+  autoLoad: boolean;
   loadingMore: boolean;
   pageError: boolean;
   onLoadMore: () => void;
@@ -43,7 +50,7 @@ export default function BoardTable({
   // flips (mounting/unmounting the sentinel) so the observer tracks it.
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !canLoadMore || pageError) return;
+    if (!el || !canLoadMore || !autoLoad || pageError) return;
     const obs = new IntersectionObserver(
       (entries) => { if (entries[0].isIntersecting) onLoadMore(); },
       { rootMargin: "600px" },
@@ -52,11 +59,11 @@ export default function BoardTable({
     return () => obs.disconnect();
   // Re-observe when a load finishes so a still-visible sentinel keeps paging.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canLoadMore, loadingMore, pageError]);
+  }, [canLoadMore, autoLoad, loadingMore, pageError]);
 
   return (
     <>
-      {/* Widths are authoritative here (table-layout: fixed in globals.css),
+      {/* Widths are authoritative here (table-layout: fixed in app/styles/board.css),
           so a long incident type can't quietly widen its column at the
           address's expense. Sized from the real traffic: incident numbers run
           to 9 characters, and 4 units covers 90% of jobs.
@@ -72,31 +79,33 @@ export default function BoardTable({
 
           Call Sign is a percentage rather than a fixed width so it keeps its
           share on a laptop instead of collapsing back to a wrapping column;
-          ~32% fits six badges, which covers all but the largest turnouts. */}
-      <table className="board-table">
-        <thead>
-          <tr>
-            <th style={{ width: 92 }}>Incident</th>
-            <th style={{ width: 66 }}>Time</th>
-            <th style={{ width: 200 }}>Type</th>
+          ~32% fits six badges, which covers all but the largest turnouts.
+
+          Below 1000px none of this applies: the rows become cards. */}
+      <table className="board-table" role="table" aria-label="Incidents">
+        <thead role="rowgroup" hidden={jobs.length === 0}>
+          <tr role="row">
+            <th role="columnheader" style={{ width: 92 }}>Incident</th>
+            <th role="columnheader" style={{ width: 66 }}>Time</th>
+            <th role="columnheader" style={{ width: 200 }}>Type</th>
             {/* Wide enough for the badge it holds, which is the thing this
                 column is. "100 / 100" is 9 monospace characters, and the
                 badge adds its own padding and border around them — at 64 the
                 cell had 36px of content box for ~83px of badge, so every FBI
                 on the board hung out over the Call Sign column instead of
                 sitting under its own heading. Its cells take the tighter
-                8px side padding in globals.css to spend less of the width on
+                8px side padding in board.css to spend less of the width on
                 air. */}
-            <th style={{ width: 104 }}>FBI</th>
-            <th style={{ width: "32%" }}>Call Sign</th>
-            <th>Address</th>
+            <th role="columnheader" style={{ width: 104 }}>FBI</th>
+            <th role="columnheader" style={{ width: "32%" }}>Call Sign</th>
+            <th role="columnheader">Address</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {grouped.map(([date, rows]) => (
             <Fragment key={date}>
-              <tr className="date-row">
-                <td colSpan={6}>{date}</td>
+              <tr className="date-row" role="row">
+                <td colSpan={6} role="cell">{date}</td>
               </tr>
               {rows.map((entry) => (
                 <BoardRow key={entry.key} entry={entry} search={search} flashing={flashing} onOpen={onOpen} />
@@ -104,8 +113,12 @@ export default function BoardTable({
             </Fragment>
           ))}
           {canLoadMore && (
-            <tr ref={sentinelRef} className="load-sentinel">
-              <td colSpan={6}>{pageError ? <button className="chip" onClick={onLoadMore}>Couldn't load earlier incidents. Retry</button> : loadingMore ? "Loading earlier incidents…" : ""}</td>
+            <tr ref={sentinelRef} className="load-sentinel" role="row">
+              <td colSpan={6} role="cell">
+                {loadingMore ? "Loading earlier incidents…"
+                  : pageError ? <button className="chip" onClick={onLoadMore}>Couldn&apos;t load earlier incidents. Retry</button>
+                  : !autoLoad && <button className="chip" onClick={onLoadMore}>Load earlier incidents</button>}
+              </td>
             </tr>
           )}
         </tbody>

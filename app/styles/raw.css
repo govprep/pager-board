@@ -1,0 +1,165 @@
+/* ── raw feed (/raw) ─────────────────────────────────── */
+.raw-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.raw-title h1 { font-size: 16px; font-weight: 600; }
+.raw-sub {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* Live count readout — control-room style. */
+.raw-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+}
+.raw-readout-n {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+}
+.raw-readout-l {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* Status filter chips, directly under the topbar. */
+.raw-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px max(14px, env(safe-area-inset-right, 0px)) 8px max(14px, env(safe-area-inset-left, 0px));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-2);
+  flex: none;
+}
+/* The line itself — monospace, wrapped, never truncated. This is the whole
+   point of the page, so it gets the room. */
+.raw-line {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Status lives in a left accent bar rather than a badge per row: "on board" is
+   the expected outcome for most traffic, so labelling every row with it buries
+   the exceptions. Only stand-downs and drops get an inline tag (below). */
+.raw-row td:first-child { position: relative; }
+.raw-row td:first-child::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+}
+.raw-row.standdown td:first-child::before { background: #dc2626; }
+.raw-row.dropped   td:first-child::before { background: var(--text-3); }
+
+.raw-row.dropped .raw-line { color: var(--text-2); }
+.raw-row.standdown { background: rgba(127, 29, 29, 0.10); }
+.raw-row.standdown:hover { background: rgba(127, 29, 29, 0.18); }
+
+/* Relative age, sitting under the wall-clock time. */
+.raw-age {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-3);
+  letter-spacing: 0.06em;
+  margin-top: 2px;
+}
+
+/* Capcode — the pager address the message was sent to. */
+.capcode {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  letter-spacing: 0.04em;
+}
+
+/* Issuing agency: FRNSW, Lower Hunter, Southern Highlands, … */
+.agency-tag {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 7px;
+  border: 1px solid var(--border-2);
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Responding brigade/station. */
+.origin-cell {
+  display: block;
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Inline exception tag, ahead of the message text. */
+.raw-status {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.raw-status.standdown { background: #7f1d1d; color: #fca5a5; }
+.raw-status.dropped   { background: var(--tag-default-bg); color: var(--tag-default-text); }
+
+/* "seen 4 times across all sources" */
+.seen-count {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* Six columns become a card of four rows. After board.css, whose card this
+   adjusts. */
+@media (max-width: 1000px) {
+  .raw-sub { display: none; }
+  .raw-line, .origin-cell { font-size: 14px; }
+  .capcode { font-size: 13px; }
+  .list-wrap tr.raw-row { grid-template-columns: auto auto minmax(0, 1fr); padding-left: 14px; }
+  /* The accent bar spans the whole card rather than one cell. */
+  .list-wrap tr.raw-row { position: relative; }
+  .list-wrap tr.raw-row td:first-child { position: static; }
+  /* time | capcode | agency, then the brigade, the line itself, and its sources */
+  .list-wrap tr.raw-row td:nth-child(1) { grid-area: 1 / 1; align-self: center; }
+  .list-wrap tr.raw-row td:nth-child(2) { grid-area: 1 / 2; align-self: center; }
+  .list-wrap tr.raw-row td:nth-child(3) { grid-area: 1 / 3; justify-self: end; align-self: center; max-width: 100%; }
+  .list-wrap tr.raw-row td:nth-child(4) { grid-area: 2 / 1 / 3 / -1; }
+  .list-wrap tr.raw-row td:nth-child(5) { grid-area: 3 / 1 / 4 / -1; }
+  .list-wrap tr.raw-row td:nth-child(6) { grid-area: 4 / 1 / 5 / -1; }
+  .raw-age { display: inline; margin-left: 6px; }
+}

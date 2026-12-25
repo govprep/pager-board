@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import RegisterWorker from "@/components/RegisterWorker";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -12,19 +13,23 @@ export const metadata: Metadata = {
     title: "BelterHub",
     statusBarStyle: "black-translucent",
   },
+  // The browser-tab icon is app/icon.png. scripts/icons.mjs draws them all.
   icons: {
-    apple: "/logo.jpg",
+    apple: { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
   },
+  // Next only writes the standard name for `capable`; iOS before 17 knows this one.
+  other: { "apple-mobile-web-app-capable": "yes" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0b0e14",
+  // The topbar's colour, so an Android status bar runs into it.
+  themeColor: "#0d0d0d",
   width: "device-width",
   initialScale: 1,
   // The installed app runs under a translucent status bar (appleWebApp above),
   // which hands us the whole screen — including the parts behind the notch and
   // the home indicator. `cover` is what makes the safe-area insets meaningful;
-  // globals.css pads the topbar and the foot of the list by them.
+  // app/styles pads the topbar, the lists and the dialogs by them.
   viewportFit: "cover",
 };
 
@@ -34,8 +39,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="en-AU">
+      <body>
+        {children}
+        <RegisterWorker />
+      </body>
     </html>
   );
 }
