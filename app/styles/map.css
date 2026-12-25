@@ -1,0 +1,492 @@
+/* ── live map (/map) ─────────────────────────────────── */
+/* The map fills what the topbar leaves, and every control floats over it as a
+   pane of dark glass. Nothing here is a strip along the edge: on a phone the
+   screen is the map, and a chrome bar would take a fifth of it. */
+.map-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  /* The floating-control surface. Local to the map, because it only makes sense
+     over imagery — the rest of the app is opaque panels on black. */
+  --glass: rgba(12, 12, 14, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+/* Sized in two ways on purpose. Mapbox GL puts its own `.mapboxgl-map` class on
+   this element, that rule also sets `position`, and it ships as a later CSS
+   chunk than globals.css — equal specificity, so it wins and `inset` stops
+   applying. Without the explicit width/height the container then collapses to
+   nothing, which reads on screen as a black page with no map, no attribution
+   and no error. */
+.map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.demo-status {
+  color: #fda4af;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.map-demo-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  transform: translateX(-50%);
+  padding: 7px 11px;
+  border: 1px solid #fb7185;
+  border-radius: 8px;
+  background: rgba(76, 5, 25, 0.94);
+  box-shadow: var(--glass-shadow);
+  color: #ffe4e6;
+  white-space: nowrap;
+}
+.map-demo-banner strong {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.map-demo-banner span { color: #fecdd3; font-size: 11px; }
+
+.map-unavailable {
+  position: absolute;
+  inset: 0;
+  /* Over the canvas rather than instead of it — see the note in LiveMap. */
+  z-index: 6;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-2);
+}
+
+/* Window picker: the one control that changes what the map is *of*, so it sits
+   alone in the top-left rather than in the tool stack. */
+.map-hud {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--glass-shadow);
+}
+.map-chip {
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--text-2);
+}
+.map-chip:hover { color: var(--text); }
+.map-chip.on { background: var(--text); color: var(--bg); }
+.map-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  padding: 0 10px 0 8px;
+  margin-left: 4px;
+  border-left: 1px solid var(--border-2);
+  white-space: nowrap;
+}
+
+/* Everything that changes how the map *looks*, stacked out of the way. */
+.map-tools {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.map-tool {
+  min-width: 58px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--glass-shadow);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.map-tool:hover { color: var(--text); }
+.map-tool-icon {
+  display: block;
+  width: 21px;
+  height: 21px;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.weather-tower-icon circle { fill: currentColor; stroke: none; }
+/* On, in the same blue "new" wears everywhere else on the board. */
+.map-tool.on {
+  background: rgba(96, 165, 250, 0.92);
+  border-color: #bfdbfe;
+  color: #04070f;
+}
+.map-tool.fire { letter-spacing: 0.08em; }
+
+.map-weather-error {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  width: min(420px, calc(100% - 160px));
+  padding: 8px 11px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  border-radius: 8px;
+  background: rgba(69, 26, 3, 0.92);
+  box-shadow: var(--glass-shadow);
+  color: #fde68a;
+  font-size: 11.5px;
+  text-align: center;
+}
+.map-weather-error button { margin-left: 6px; text-decoration: underline; }
+
+/* A job arriving says so across the top, where nothing else lives and nothing
+   can hide it. Same blue as the board's arrival flash, for the same reason: on
+   this app, that colour means "this is new". Tapping it takes the map there;
+   its own card, meanwhile, has opened in the corner below. */
+.map-toasts {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(400px, calc(100% - 220px));
+}
+.map-toast {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  text-align: left;
+  background: rgba(30, 64, 175, 0.94);
+  border: 1px solid #60a5fa;
+  color: #eff6ff;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  /* In quickly, then out on its own just before the component drops it — the
+     19.3s + 700ms has to stay in step with TOAST_MS in LiveMap.tsx, which is
+     what actually removes it. Doing the fade in CSS keeps the 20 seconds a
+     single timer rather than a second one racing it. */
+  animation: map-toast-in 220ms ease-out, map-fade-out 700ms ease-in 19.3s forwards;
+}
+.map-toast-tag {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.18);
+}
+.map-toast-text {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map-toast .dim { color: rgba(219, 234, 254, 0.72); }
+@keyframes map-toast-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 1; transform: none; }
+}
+/* Shared by the banner and by a card that opened itself — both leave the same
+   way, and both time it against their own constant in LiveMap.tsx. */
+@keyframes map-fade-out {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+/* Incident and weather cards share the bottom of the map without owning it.
+   They remain independent, so opening one never dismisses the other. */
+.map-card-stack {
+  position: absolute;
+  z-index: 5;
+  inset: 12px 82px calc(12px + env(safe-area-inset-bottom, 0px)) 12px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+.map-card {
+  position: relative;
+  flex: 0 1 360px;
+  width: min(360px, calc(100% - 24px));
+  max-height: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border-2);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  overflow-y: auto;
+  pointer-events: auto;
+  animation: map-card-in 180ms ease-out;
+}
+@keyframes map-card-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+/* A card that opened itself for a job that had just been paged, rather than one
+   somebody asked for. It fades out as its time runs down — the 19.3s + 700ms is
+   in step with CARD_AUTO_MS in LiveMap.tsx, which is what actually closes it.
+   Touching or hovering the card drops this class, so it stops fading the moment
+   anyone is reading it. */
+.map-card.auto {
+  animation: map-card-in 180ms ease-out, map-fade-out 700ms ease-in 19.3s forwards;
+}
+.map-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 0;
+}
+.map-card-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.map-card-inc {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.map-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 11px 14px 14px;
+}
+.map-card-when { display: flex; align-items: baseline; gap: 6px; font-size: 12px; }
+.map-card-where { display: flex; flex-direction: column; gap: 3px; }
+.map-card-where .street { font-size: 13.5px; font-weight: 500; color: var(--text); }
+.map-card-where .locality { font-size: 11.5px; color: var(--text-2); line-height: 1.45; }
+/* Why the pin is where it is, when it isn't where the job is. Set apart from the
+   address above it — that is what the page said; this is what we did with it. */
+.map-card-approx {
+  margin-top: 3px;
+  padding-left: 8px;
+  border-left: 2px solid var(--text-3);
+  font-size: 11px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+.map-card-actions { display: flex; gap: 8px; }
+.map-card-actions .map-link { margin-left: 0; padding: 6px 12px; font-size: 12px; }
+
+/* A weather observation is a map card, not a page-level modal. */
+.map-weather-card {
+  position: relative;
+  flex: 0 1 420px;
+  width: min(420px, calc(100% - 24px));
+  max-height: 100%;
+  overflow-y: auto;
+  border: 1px solid var(--border-2);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  pointer-events: auto;
+  animation: map-card-in 180ms ease-out;
+}
+.weather-card-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+.weather-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 14px 14px;
+}
+.weather-rating {
+  display: inline-flex;
+  padding: 4px 8px;
+  border-radius: 5px;
+  color: #080808;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.weather-reading-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+}
+.weather-fuels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.weather-fuel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.weather-fuel.max { border-color: rgba(96, 165, 250, 0.72); }
+.weather-fuel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.weather-max {
+  flex: none;
+  color: #93c5fd;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.weather-fbi-value {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+.weather-quality {
+  color: #fbbf24;
+  font-size: 11px;
+  line-height: 1.45;
+}
+/* Mapbox's own controls, dressed to match. The attribution stays — it is a
+   condition of using the tiles — but it doesn't have to be a white bar. */
+.map-stage .mapboxgl-ctrl-attrib {
+  background: rgba(0, 0, 0, 0.55);
+  color: var(--text-2);
+  font-size: 10px;
+}
+.map-stage .mapboxgl-ctrl-attrib a { color: var(--text-2); }
+.map-stage .mapboxgl-ctrl-group {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--glass-shadow);
+}
+.map-stage .mapboxgl-ctrl-group button + button { border-top-color: var(--glass-border); }
+.map-stage .mapboxgl-ctrl-group button .mapboxgl-ctrl-icon { filter: invert(1); }
+
+/* No fades. The banner and the auto-opened card still come and go on their own
+   timers — this only takes the movement out of it. */
+@media (prefers-reduced-motion: reduce) {
+  .map-toast, .map-card, .map-card.auto { animation: none; }
+}
+
+@media (max-width: 700px) {
+  /* The map's header has no search row to wrap onto, so the live dot and the
+     clock stay on the one line with everything else rather than taking a second
+     row of the screen to themselves. */
+  .map-app .live, .map-app .clock { order: 0; }
+  .map-app .clock { padding-left: 10px; }
+
+  /* Row 1: the window picker, spanning the screen and scrolling if it must.
+     Row 2: the look controls as a row, with the key at the far end.
+     Everything else clears them. */
+  .map-hud {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .map-hud::-webkit-scrollbar { display: none; }
+  .map-chip { padding: 8px 13px; font-size: 12.5px; }
+
+  .map-tools {
+    top: 58px;
+    left: 10px;
+    right: auto;
+    flex-direction: row;
+  }
+  .map-tool { min-width: 54px; height: 36px; }
+
+  /* Clear of the two control rows above. */
+  .map-toasts {
+    top: 104px;
+    left: 10px;
+    right: 10px;
+    transform: none;
+    width: auto;
+  }
+  .map-demo-banner {
+    top: 104px;
+    left: 10px;
+    right: 10px;
+    justify-content: center;
+    transform: none;
+  }
+
+  /* Keep both pop-ups on the map and stack them when the screen cannot hold
+     them side by side. The incident stays nearest the thumb. */
+  .map-card-stack {
+    inset: 104px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+    flex-direction: column-reverse;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 10px;
+  }
+  .map-card, .map-weather-card { width: auto; flex-basis: auto; }
+  .map-card-stack.both > .map-card,
+  .map-card-stack.both > .map-weather-card {
+    max-height: calc((100% - 10px) / 2);
+  }
+  .map-card-actions .map-link { padding: 9px 14px; }
+
+  .map-weather-error {
+    left: 10px;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    transform: none;
+    width: auto;
+  }
+  .weather-reading-grid, .weather-fuels { grid-template-columns: 1fr; }
+
+  /* Pinch and double-tap do this job on a touchscreen, and the buttons would sit
+     under the sheet anyway. The attribution beside them stays. */
+  .map-stage .mapboxgl-ctrl-bottom-right .mapboxgl-ctrl-group { display: none; }
+}

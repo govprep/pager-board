@@ -1,0 +1,187 @@
+/* ── header ──────────────────────────────────────────── */
+/* Wraps rather than overflows. Every control in here is `flex: none` except the
+   search box, so between ~700px (where the cards take over) and ~820px there was
+   more header than window and the clock and Sign out were simply clipped by the
+   app's `overflow: hidden`. Wrapping costs a second row in that band and nothing
+   at all above it.
+   `min-height` rather than `height` for the same reason: a wrapped header has to
+   be allowed to be taller than one row. Its real height is measured and published
+   as --topbar-h (see PagerBoard) for the incident card to sit below.
+   The padding picks up the notch insets, which are 0 everywhere except a
+   landscape phone running the installed app. */
+.topbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: calc(50px + env(safe-area-inset-top, 0px));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-2);
+  flex: none;
+  padding: env(safe-area-inset-top, 0px) max(20px, env(safe-area-inset-right, 0px)) 0 max(20px, env(safe-area-inset-left, 0px));
+  gap: 8px 16px;
+  position: relative;
+  z-index: 60;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: 6px 0;
+}
+.brand img {
+  height: 38px;
+  width: auto;
+  display: block;
+  border-radius: 4px;
+}
+
+.topbar-spacer { flex: 1; }
+
+/* Worded controls above 700px, icons below it — see the phone block at the end
+   of this file. Both are rendered; the breakpoint picks which one shows. */
+.btn-icon { display: none; }
+.topbar-break { display: none; }
+
+/* The live dot and the clock are one readout, so they wrap as one. The board
+   and the raw feed keep them apart with an explicit row break; the map's header
+   has no search to break for, and fits on a single row down to ~380px, so there
+   it's this that stops a narrow phone stranding the clock below the dot. */
+.topbar-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  align-self: stretch;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  padding: 0 10px;
+  height: 32px;
+  width: 240px;
+  min-width: 0; /* the one item allowed to give ground when the header is tight */
+}
+.search:focus-within { border-color: rgba(255,255,255,0.3); }
+.search svg { width: 14px; height: 14px; color: var(--text-3); flex: none; }
+.search input {
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-size: 13px;
+  flex: 1;
+  min-width: 0;
+}
+.search input::placeholder { color: var(--text-3); }
+.search-clear {
+  color: var(--text-3);
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 2px;
+  flex: none;
+}
+.search-clear:hover { color: var(--text); }
+
+.clock {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  letter-spacing: 0.05em;
+  padding-left: 16px;
+  border-left: 1px solid var(--border-2);
+  /* `stretch`, not `height: 100%`: the divider should run the full height of the
+     header row it's on. In a wrapped header `100%` resolves against every row at
+     once, which is what used to balloon the clock on iOS. */
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+
+/* ── live / reconnecting readout ──────────────────────── */
+.live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-3);
+  cursor: default;
+}
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+  /* Joining the channel: present but making no claim either way. */
+  background: var(--text-3);
+}
+.live.live .live-dot {
+  background: var(--live);
+  box-shadow: 0 0 6px var(--live);
+}
+.live.down { color: var(--live-down); }
+.live.down .live-dot {
+  background: var(--live-down);
+  box-shadow: 0 0 6px var(--live-down);
+  /* Only the broken state moves. A healthy board shouldn't have anything
+     blinking on it — that's reserved for what wants looking at. */
+  animation: live-blink 1s step-end infinite;
+}
+@keyframes live-blink { 50% { opacity: 0.15; } }
+@media (prefers-reduced-motion: reduce) {
+  .live.down .live-dot { animation: none; }
+}
+
+/* ── enable-alerts (PWA push) ────────────────────────── */
+.alerts-btn {
+  background: var(--surface-2);
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+  flex: none;
+}
+.alerts-btn:hover { border-color: var(--text-3); }
+
+.alerts-on,
+.alerts-hint {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  flex: none;
+}
+/* Subscribed state doubles as the way into the area picker. */
+.alerts-on {
+  color: var(--text-2);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.alerts-on:hover { color: var(--text); }
+
+/* ── sign out ────────────────────────────────────────── */
+.signout-btn {
+  background: none;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+  flex: none;
+}
+.signout-btn:hover { border-color: var(--text-3); color: var(--text); }

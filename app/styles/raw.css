@@ -1,0 +1,192 @@
+/* ── raw feed (/raw) ─────────────────────────────────── */
+/* Board → raw feed, and back again. Same shape as .signout-btn so the topbar
+   reads as one row of controls. */
+.raw-btn,
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+  flex: none;
+}
+.raw-btn:hover,
+.back-btn:hover { border-color: var(--text-3); color: var(--text); }
+
+.raw-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  padding-left: 12px;
+  white-space: nowrap;
+}
+.raw-sub {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* Live count readout — control-room style. */
+.raw-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-right: 4px;
+  flex: none;
+}
+.raw-readout-n {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+}
+.raw-readout-l {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* Status filter chips, directly under the topbar. */
+.raw-filters {
+  display: flex;
+  gap: 6px;
+  padding: 8px max(14px, env(safe-area-inset-right, 0px)) 8px max(14px, env(safe-area-inset-left, 0px));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-2);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  flex: none;
+}
+.chip {
+  border: 1px solid var(--border-2);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  flex: none;
+}
+.chip:hover { border-color: var(--text-3); color: var(--text); }
+.chip.on {
+  background: var(--badge-bg);
+  border-color: rgba(255,255,255,0.3);
+  color: var(--text);
+}
+
+/* The line itself — monospace, wrapped, never truncated. This is the whole
+   point of the page, so it gets the room. */
+.raw-line {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Status lives in a left accent bar rather than a badge per row: "on board" is
+   the expected outcome for most traffic, so labelling every row with it buries
+   the exceptions. Only stand-downs and drops get an inline tag (below). */
+.raw-row td:first-child { position: relative; }
+.raw-row td:first-child::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+}
+.raw-row.standdown td:first-child::before { background: #dc2626; }
+.raw-row.dropped   td:first-child::before { background: var(--text-3); }
+
+.raw-row.dropped .raw-line { color: var(--text-2); }
+.raw-row.standdown { background: rgba(127, 29, 29, 0.10); }
+.raw-row.standdown:hover { background: rgba(127, 29, 29, 0.18); }
+
+/* Relative age, sitting under the wall-clock time. */
+.raw-age {
+  display: block;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+  letter-spacing: 0.06em;
+  margin-top: 2px;
+}
+
+/* Capcode — the pager address the message was sent to. */
+.capcode {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  letter-spacing: 0.04em;
+}
+
+/* Issuing agency: FRNSW, Lower Hunter, Southern Highlands, … */
+.agency-tag {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 7px;
+  border: 1px solid var(--border-2);
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Responding brigade/station. */
+.origin-cell {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Inline exception tag, ahead of the message text. */
+.raw-status {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-family: var(--sans);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.raw-status.standdown { background: #7f1d1d; color: #fca5a5; }
+.raw-status.dropped   { background: var(--tag-default-bg); color: var(--tag-default-text); }
+
+/* "seen 4 times across all sources" */
+.seen-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}

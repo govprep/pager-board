@@ -1,0 +1,400 @@
+/* ── table ───────────────────────────────────────────── */
+.list-wrap {
+  flex: 1;
+  overflow-y: auto;
+  /* Keeps a flick that runs off the end of the list inside the list, instead of
+     handing the overscroll to the page behind it. */
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  /* The installed app owns the whole screen, so the last row would otherwise sit
+     under the home indicator. */
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+table { width: 100%; border-collapse: collapse; }
+
+/* The board's columns are set by the header, not by whatever the widest cell
+   happens to hold. Without this a single long incident type ("STRUCTURE/
+   BUILDING/HOUSE FIRE") drags its column ~110px past its stated width, and the
+   address — the column that actually needs the room — pays for it, wrapping on
+   exactly the rows that have the most to say. The raw feed keeps auto layout:
+   its columns are metadata of predictable length and the message wants whatever
+   is left. */
+.board-table { table-layout: fixed; }
+
+/* The incident number and its time read as one fact, but the default 14px cell
+   padding on each side puts a 28px trench between them — on top of whatever
+   slack the column had. Close it up: the pair now sits together, and the space
+   goes to the address. */
+.board-table th:nth-child(1),
+.board-table td:nth-child(1) { padding-right: 4px; }
+.board-table th:nth-child(2),
+.board-table td:nth-child(2) { padding-left: 8px; }
+
+/* FBI holds one fixed-size badge and nothing else, so the default 14px each
+   side is width spent on air the badge then needs back. See the width note on
+   the <th> in PagerBoard.tsx. */
+.board-table th:nth-child(4),
+.board-table td:nth-child(4) { padding-left: 8px; padding-right: 8px; }
+
+/* …and the heading over the digits rather than over the badge's leading edge.
+   The badge insets its own text by 9px — a 1px border and 8px of padding — so
+   a heading sitting flush at the cell's padding edge starts 9px to the left of
+   every number beneath it. On a column this narrow, holding two short numbers,
+   that drift is most of the badge. 8 + 9. */
+.board-table th:nth-child(4) { padding-left: 17px; }
+
+thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-2);
+  text-align: left;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  padding: 10px 14px;
+  white-space: nowrap;
+}
+
+/* date separator */
+tr.date-row td {
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 7px 14px;
+  border-top: 1px solid var(--border-2);
+  border-bottom: 1px solid var(--border-2);
+}
+
+tbody tr.data-row { border-bottom: 1px solid var(--border); }
+tbody tr.data-row:hover { background: var(--surface-2); }
+tbody td { padding: 10px 14px; vertical-align: middle; }
+
+/* The whole row opens the incident, not just the number in it — on a phone that
+   number is a 12px target, which is a miss about as often as a hit. Controls
+   inside the row (Maps) still do their own thing; see the handler in PagerBoard. */
+tbody tr.data-row.clickable { cursor: pointer; }
+tbody tr.data-row.clickable:active { background: var(--surface-2); }
+
+/* …and a job that has just been paged, or one already on the board that has just
+   changed under it — a re-type, a fuller or corrected address, a resource added
+   or stood down. Three hard blue blinks on a 1.12s step-end beat: 420ms as it
+   stands, then 700ms blue, three times.
+
+   The odd-looking 1.12s is chosen so the 37.5% split lands on whole
+   milliseconds — 1.1s would put the switch at 412.5ms.
+
+   Three and not two, held longer each: the row is asking to be noticed by
+   someone who may not be looking at the board at all, and two short blinks are
+   easy to miss entirely and — worse — easy to catch only the tail of, which
+   reads as a glitch rather than as a signal. Three is past the point where a
+   glance can arrive late and still see the pattern repeat.
+
+   Both cases get the identical flash, and deliberately so. The question a board
+   answers at a glance is "what is different from the last time I looked", and an
+   arrival and a change are the same answer to it; splitting them into two
+   vocabularies would mean learning which blue meant which. What changed is then
+   legible in the row itself — the new type, the address that filled in, the badge
+   blinking against the row (below).
+
+   No 0%/100% frame is declared: the implicit ones are the row's own styling, so
+   the off half is whatever the row already looks like (including hovered) and
+   there's no fade at either end.
+
+   Total duration is mirrored by FLASH_MS in PagerBoard.tsx, which removes the
+   class — keep the two in step. */
+@keyframes row-new-pulse {
+  37.5% { background-color: var(--row-new-bg); }
+}
+tbody tr.data-row.arrived,
+tbody tr.data-row.changed { animation: row-new-pulse 1120ms step-end 3; }
+
+/* Turned down, not off — one blink across the same window. */
+@media (prefers-reduced-motion: reduce) {
+  tbody tr.data-row.arrived,
+  tbody tr.data-row.changed { animation: row-new-pulse 3360ms step-end 1; }
+}
+
+/* incident number */
+.inc-link {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 3px;
+  padding: 0;
+}
+.inc-link:hover { color: var(--text-2); text-decoration-color: var(--text-2); }
+
+/* time */
+.time-cell {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* address — text, then the Maps chip. The chip is a fixed-size sibling of the
+   text rather than another wrapping word, so a long address wraps inside its
+   own block and never pushes the chip onto its own line (which is what a narrow
+   window and every phone used to produce).
+
+   The text no longer grows to fill the cell: address is the last column and
+   runs to the edge of the window, so a stretched block would leave the chip
+   marooned at the far right of a job whose address ended 700px earlier. It
+   shrinks but doesn't grow, and the chip follows it. Phones re-stretch it
+   below — there the address is a full-width row of its own. */
+.addr-cell {
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.addr-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.addr-cell .map-link { margin-left: 0; flex: none; }
+.addr-cell .street { color: var(--text); font-weight: 500; }
+.addr-cell .locality { color: var(--text-2); font-size: 11.5px; }
+.dim { color: var(--text-3); }
+
+/* type tag — a single line that clips rather than wrapping, since the long
+   names ("STRUCTURE/BUILDING/HOUSE FIRE") have no space to break at and would
+   otherwise force the column wide. The colour already carries the category, the
+   first words carry the rest, and the cell's `title` has the full text. */
+.type-tag {
+  display: inline-block;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  line-height: 1.6;
+}
+.type-tag.fire    { background: var(--tag-fire-bg);    color: var(--tag-fire-text); }
+.type-tag.rescue  { background: var(--tag-rescue-bg);  color: var(--tag-rescue-text); }
+.type-tag.hazmat  { background: var(--tag-hazmat-bg);  color: var(--tag-hazmat-text); }
+.type-tag.medical { background: var(--tag-medical-bg); color: var(--tag-medical-text); }
+.type-tag.storm   { background: var(--tag-storm-bg);   color: var(--tag-storm-text); }
+.type-tag.afa     { background: var(--tag-afa-bg);     color: var(--tag-afa-text); }
+.type-tag.default { background: var(--tag-default-bg); color: var(--tag-default-text); }
+
+/* Fire Behaviour Index — nearest station's primary / secondary rating.
+   Plain and monospaced on purpose: it's a number to be read at a glance, not
+   a category, so it doesn't compete with the coloured type tag beside it. */
+.fbi-tag {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* call sign */
+.cs-cell { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.badge {
+  /* The badge's resting colours, restated as variables so the flash below can
+     return to them by name. A keyframe can say "whatever this element already
+     looks like" only at its implicit first and last frames, and a counter-phase
+     flash has to say it in the middle. `.stopped` re-points them, so a resource
+     that arrives already stood down blinks back to its red rather than to a
+     plain badge it has never looked like. */
+  --badge-off-bg:     var(--badge-bg);
+  --badge-off-border: var(--badge-border);
+  --badge-off-text:   var(--badge-text);
+
+  display: inline-block;
+  /* A shade bigger than the type tag it sits beside: which resources are on a
+     job is what the board is most often being read for, and at 11px a callsign
+     was the smallest thing on a row it needed to carry. */
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--badge-bg);
+  border: 1px solid var(--badge-border);
+  color: var(--badge-text);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+/* A resource a stand-down has cancelled. Control stands brigades down one at a
+   time while the rest keep working, so this marks the resource rather than the
+   incident. Struck through as well as recoloured — the state has to survive a
+   glance from someone who reads red as "urgent" on a fire board. */
+.badge.stopped {
+  --badge-off-bg:     var(--badge-stopped-bg);
+  --badge-off-border: var(--badge-stopped-border);
+  --badge-off-text:   var(--badge-stopped-text);
+
+  background: var(--badge-stopped-bg);
+  border-color: var(--badge-stopped-border);
+  color: var(--badge-stopped-text);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  text-decoration-color: rgba(252, 165, 165, 0.6);
+}
+
+/* …and a resource that has only just been added to the job: three hard blue
+   flashes, blue because red on this board means stood down.
+
+   `step-end` is what makes it a flash rather than a glow — the value jumps
+   between the two states and holds, with no fade at either end. Each blink is
+   held long enough to read the badge underneath it, and the gap is the short
+   half: three long flashes separated by a beat, not a slow throb.
+
+   The beat is the row's, run backwards. Adding a resource is a change to the job,
+   so the row is flashing too (above), and this badge takes the opposite half of
+   every 1.12s iteration: blue for the row's first 420ms, its own colours for the
+   700ms the row spends blue. So the badge is never doing what the row is doing —
+   it lights first against a row that hasn't, then goes dark and punches a hole in
+   the blue as the row fills in behind it. On a job running six appliances that is
+   the whole point: the row says the job changed, and the one badge out of step
+   with it says which resource is the change.
+
+   Hence the explicit frames, where the row's keyframe needs none. The off half
+   lands mid-animation rather than at either end, so it can't be left implicit —
+   it names the badge's resting colours through --badge-off-*, which `.stopped`
+   re-points for a resource that arrives already stood down.
+
+   Total duration is mirrored by FLASH_MS in PagerBoard.tsx, which removes the
+   class — keep the two in step. */
+@keyframes unit-added-pulse {
+  0% {
+    background-color: var(--badge-added-bg);
+    border-color: var(--badge-added-border);
+    color: var(--badge-added-text);
+  }
+  37.5% {
+    background-color: var(--badge-off-bg);
+    border-color: var(--badge-off-border);
+    color: var(--badge-off-text);
+  }
+}
+.badge.added { animation: unit-added-pulse 1120ms step-end 3; }
+
+/* Turned down, not off — the badge still has to announce itself, so reduced
+   motion gets a single blink across the same window instead of three. Still the
+   inverse of the row, which is turned down the same way. */
+@media (prefers-reduced-motion: reduce) {
+  .badge.added { animation: unit-added-pulse 3360ms step-end 1; }
+}
+
+/* status */
+.status-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.status-tag.I { background: #052e16; color: #4ade80; border: 1px solid #166534; }
+.status-tag.A { background: #1e1b4b; color: #a5b4fc; border: 1px solid #3730a3; }
+.status-tag.C { background: #111; color: var(--text-3); border: 1px solid var(--border-2); }
+
+/* map link — soft action chip */
+.map-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 9px;
+  margin-left: 6px;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+.map-link:hover { color: var(--text); border-color: var(--border-2); }
+
+.empty {
+  text-align: center;
+  padding: 60px 24px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+/* Where a whole-table search stands: still running, done, or capped. Sits between
+   the topbar and the list, so it holds its place while the matches scroll. */
+.search-note {
+  flex: none;
+  padding: 8px 14px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-2);
+  color: var(--text-2);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+}
+
+/* ── first-load placeholder ──────────────────────────── */
+/* Row-shaped, at the widths the real columns take, so the board doesn't jump
+   when the data lands. */
+.skeleton { padding: 2px 0; }
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.skeleton-bar {
+  height: 11px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  animation: skeleton-fade 1.4s ease-in-out infinite;
+}
+/* Each bar a beat behind the one before it, so the row reads as one sweep
+   rather than five things pulsing at once. */
+.skeleton-row .skeleton-bar:nth-child(2) { animation-delay: 0.1s; }
+.skeleton-row .skeleton-bar:nth-child(3) { animation-delay: 0.2s; }
+.skeleton-row .skeleton-bar:nth-child(4) { animation-delay: 0.3s; }
+.skeleton-row .skeleton-bar:nth-child(5) { animation-delay: 0.4s; }
+.skeleton-bar.w-inc   { width: 64px; flex: none; }
+.skeleton-bar.w-time  { width: 40px; flex: none; }
+.skeleton-bar.w-type  { width: 110px; flex: none; }
+.skeleton-bar.w-units { width: 22%; }
+.skeleton-bar.w-addr  { flex: 1; min-width: 60px; }
+@keyframes skeleton-fade {
+  0%, 100% { opacity: 0.45; }
+  50%      { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-bar { animation: none; opacity: 0.55; }
+}
+
+/* Infinite-scroll trigger row at the foot of the table. */
+.load-sentinel td {
+  text-align: center;
+  padding: 18px 24px;
+  color: var(--text-3);
+  font-size: 12px;
+}
