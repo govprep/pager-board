@@ -2,9 +2,8 @@
 // dependency-free so it can be served as a plain static file from /sw.js (root
 // scope, required for push).
 //
-// Sections: 1 lifecycle · 2 push · 3 notification tap · 4 subscription renewal.
-// Each owns its own listeners and shares only `appWindows`, so another section
-// (offline caching) can be added without touching these.
+// Sections: 1 lifecycle · 2 push · 3 notification tap · 4 subscription renewal ·
+// 5 opening offline. Each owns its own listeners and shares only `appWindows`.
 
 // ── 1. Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -35,8 +34,9 @@ self.addEventListener("push", (event) => {
   const options = {
     body: data.body || "",
     data: { url: data.url || "/" },
-    icon: "/logo.jpg",
-    badge: "/logo.jpg",
+    icon: "/icon-192.png",
+    // Android shows only the shape of this, in one colour.
+    badge: "/badge-96.png",
   };
   if (data.tag) {
     // Same tag collapses repeat pages of one incident. renotify without a tag is
@@ -179,4 +179,125 @@ self.addEventListener("pushsubscriptionchange", (event) => {
         for (const client of await appWindows()) client.postMessage({ type: "push-subscription-changed" });
       }),
   );
+});
+
+// ── 5. Opening offline ───────────────────────────────────────────────────────
+//
+// Keeps one copy of the board's empty page and the files it needs, so the app
+// opens without a connection. That page holds no incidents: the last board is
+// kept by the page itself (components/board/saved-board.ts), which can clear it
+// on sign-out. Nothing under /api is ever answered or stored here.
+//
+// The network always goes first, so a new deploy is on screen the next time the
+// app opens with a connection. The kept copy is swapped whole, once every file
+// of the new one is in, and the old one's files are then dropped. Change the
+// version below if what is kept, or how, changes.
+
+const OFFLINE_PREFIX = "belterhub-offline-";
+const OFFLINE_CACHE = `${OFFLINE_PREFIX}v1`;
+const SHELL = "/";
+const SHELL_EXTRAS = ["/logo.jpg"];
+// Long enough for a poor mobile connection, short enough to not look broken.
+const SLOW_MS = 4000;
+
+const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Can this response be kept as the board's page? Not a redirect, not an error. */
+function isShell(response) {
+  return response.ok && !response.redirected && /^text\/html/i.test(response.headers.get("content-type") || "");
+}
+
+let keeping = Promise.resolve();
+/** One at a time, or two deploys' files could be tidied from under each other. */
+function keepShell(response) {
+  keeping = keeping.then(() => swapShell(response)).catch(() => {
+    /* A file didn't arrive, or storage is full: the copy already kept stands. */
+  });
+  return keeping;
+}
+
+async function swapShell(response) {
+  const html = await response.text();
+  // Every script and stylesheet the page names, whether in a tag or in the data
+  // Next writes into it (where quotes are escaped, hence the backslash).
+  const named = html.match(/\/_next\/static\/[^"'\\\s<>)]+/g) || [];
+  const files = [...new Set([...named.map((url) => url.replace(/&amp;/g, "&")), ...SHELL_EXTRAS])];
+  const cache = await self.caches.open(OFFLINE_CACHE);
+  await Promise.all(files.map(async (url) => {
+    if (await cache.match(url)) return;
+    const file = await fetch(url);
+    if (!file.ok) throw new Error(`${url}: ${file.status}`);
+    await cache.put(url, file);
+  }));
+  // With the headers it came with (the security policy above all), less the ones
+  // that describe how it was sent.
+  const headers = new Headers(response.headers);
+  for (const name of ["content-encoding", "content-length", "vary"]) headers.delete(name);
+  await cache.put(SHELL, new Response(html, { headers }));
+  const wanted = new Set([SHELL, ...files].map((url) => new URL(url, self.location.origin).href));
+  for (const request of await cache.keys()) if (!wanted.has(request.url)) await cache.delete(request);
+}
+
+async function kept(url) {
+  try {
+    return await (await self.caches.open(OFFLINE_CACHE)).match(url);
+  } catch {
+    return undefined; // storage blocked
+  }
+}
+
+/** The network's answer if it's usable, else the kept copy, which also covers a slow one. */
+async function networkFirst(network, url, usable) {
+  const answer = network.then((response) => (usable(response) ? response : null), () => null);
+  const first = await Promise.race([answer, after(SLOW_MS)]);
+  // Not `first || network`: a slow answer is still worth waiting for when
+  // there is nothing else to give.
+  return first || (await kept(url)) || network;
+}
+
+async function openPage(event, url) {
+  const network = fetch(event.request);
+  if (url.pathname !== SHELL) {
+    try {
+      return await network;
+    } catch (error) {
+      // No other page is kept. The board can at least show what was last known.
+      if (await kept(SHELL)) return Response.redirect(new URL(SHELL, self.location.origin).href, 302);
+      throw error;
+    }
+  }
+  // Only the bare address is kept. Next writes the query into the page, and that
+  // can be an invite code.
+  if (!url.search) {
+    event.waitUntil(network.then((response) => (isShell(response) ? keepShell(response.clone()) : undefined), () => {}));
+  }
+  // Anything short of a server fault is the server's to say: a redirect, or a
+  // check it wants the visitor to pass.
+  return networkFirst(network, SHELL, (response) => response.status < 500);
+}
+
+self.addEventListener("install", (event) => {
+  // Bounded: alerts wait for this worker, and they matter more than this does.
+  const shell = fetch(SHELL, { cache: "no-store" }).then((response) => (isShell(response) ? keepShell(response) : undefined));
+  event.waitUntil(Promise.race([shell, after(SLOW_MS)]).catch(() => {}));
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    for (const name of await self.caches.keys()) {
+      if (name.startsWith(OFFLINE_PREFIX) && name !== OFFLINE_CACHE) await self.caches.delete(name);
+    }
+  })().catch(() => {}));
+});
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  // Not answering leaves a request exactly as if there were no worker.
+  if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  if (request.mode === "navigate") {
+    event.respondWith(openPage(event, url));
+  } else if (url.pathname.startsWith("/_next/static/") || SHELL_EXTRAS.includes(url.pathname)) {
+    event.respondWith(networkFirst(fetch(request), url.pathname + url.search, (response) => response.ok));
+  }
 });
