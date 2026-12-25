@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "node scripts/lint.mjs",
-    "test": "node --conditions=react-server --import tsx --test feeder/*.test.ts lib/*.test.ts",
+    "test": "node --conditions=react-server --import tsx --test feeder/*.test.ts lib/*.test.ts test/*.test.ts",
     "feeder": "tsx feeder/index.ts",
     "feeder:auth-telegram": "tsx feeder/auth-telegram.ts",
     "seed:live": "tsx scripts/seed-live.ts",
@@ -39,6 +39,8 @@
     "ws": "^8.21.3"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@playwright/test": "^1.66.1",
     "@types/node": "22.15.21",
     "@types/react": "19.1.6",
     "@types/react-dom": "19.1.5",
