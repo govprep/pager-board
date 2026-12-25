@@ -8,12 +8,14 @@ const tidy = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** Ask before doing something that can't be taken back with another tap. */
 export default function ConfirmDialog({
-  title, children, confirmLabel, busyLabel = "Working…", danger = false, typeToConfirm, onConfirm, onClose,
+  title, children, confirmLabel, busyLabel = "Working…", busyNote, danger = false, typeToConfirm, onConfirm, onClose,
 }: {
   title: string;
   children: React.ReactNode;
   confirmLabel: string;
   busyLabel?: string;
+  /** Said while it runs, for something that can take several seconds. */
+  busyNote?: string;
   danger?: boolean;
   /** Text the person must type first. Case is ignored: phones capitalise for you. */
   typeToConfirm?: string;
@@ -51,6 +53,7 @@ export default function ConfirmDialog({
               <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
             </label>
           )}
+          {busyNote && <p className="admin-said" role="status">{busy ? busyNote : ""}</p>}
           {error && <p className="admin-error" role="alert">{error}</p>}
           <div className="admin-actions admin-dialog-actions">
             <button type="button" className="admin-btn" onClick={close} disabled={busy}>Cancel</button>

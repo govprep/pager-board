@@ -140,10 +140,13 @@ test("sign-out turns alerts off first, and only forgets once the server agrees",
   assert.equal(await signIn(), "none");
 });
 test("a hung push service doesn't hold up sign-out", async (t) => {
-  world(t, { cookie: "good" });
+  const w = world(t, { cookie: "good" });
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const done = signOutDevice(() => new Promise(() => {}));
-  t.mock.timers.tick(5000);
+  t.mock.timers.tick(8000);
+  await Promise.resolve();
+  assert.deepEqual(w.calls, [], "the session outlives disableAlerts' own 8 s limit");
+  t.mock.timers.tick(2000);
   assert.equal(await done, true);
 });
 test("session info", () => {

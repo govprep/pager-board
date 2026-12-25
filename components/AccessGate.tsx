@@ -251,6 +251,7 @@ export default function AccessGate({
         <PagerBoard getToken={() => accessRef.current} onSignOut={() => setConfirmingSignOut(true)} />
         {confirmingSignOut && (
           <ConfirmDialog title="Sign out of this device?" confirmLabel="Sign out" busyLabel="Signing out…" danger
+            busyNote="Turning off alerts, then signing out. This can take a few seconds."
             onConfirm={signOut} onClose={() => setConfirmingSignOut(false)}>
             You&apos;ll need your access code to get back in, and alerts on this device will stop.
           </ConfirmDialog>

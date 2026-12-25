@@ -39,6 +39,18 @@ test("device sessions", async (t) => {
     assert.equal(cookieOnly.headers.get("set-cookie"), null, "not re-issued on every call");
     assert.equal((await post({ body: { token: "legacy" } })).status, 200, "the stored copy still works meanwhile");
   });
+  await t.test("the service worker's call: an empty JSON object and only the cookie", async () => {
+    // pushsubscriptionchange in public/sw.js sends exactly this, with no page open.
+    const call = (cookie?: string) => session.POST(new Request("https://board.test/api/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "sec-fetch-site": "same-origin", ...(cookie ? { cookie: `bh_device=${cookie}` } : {}) },
+      body: JSON.stringify({}),
+    }));
+    const res = await call("legacy");
+    assert.equal(res.status, 200);
+    assert.equal(await verifyAccessToken((await res.json()).accessToken), "d-legacy");
+    assert.equal((await call()).status, 401);
+  });
   await t.test("a row with no hash matches on plaintext, from two tabs at once, and is backfilled", async () => {
     const row = device("old-app", false);
     assert.deepEqual((await Promise.all([1, 2].map(() => post({ body: { token: "old-app" } })))).map((r) => r.status), [200, 200]);

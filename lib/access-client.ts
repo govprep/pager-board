@@ -9,7 +9,9 @@
 
 const STORAGE_KEY = "belterhub.invite";
 const CHANNEL = "belterhub.session";
-const DISABLE_ALERTS_TIMEOUT_MS = 5000;
+// disableAlerts() gives up by itself after 8 s. This is only a backstop for that,
+// so it has to be longer, or the session would go while it was still at work.
+const DISABLE_ALERTS_TIMEOUT_MS = 10_000;
 
 export type SessionResult =
   | { status: "ok"; accessToken: string; label: string; isAdmin: boolean; storedToken: string | null }
