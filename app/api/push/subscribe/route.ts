@@ -1,11 +1,22 @@
 ﻿import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
-import { pushBody, pushDevice, pushFailure, requireOwnedSubscription } from "@/lib/push-auth";
+import { validPrefsBody } from "@/lib/alert-prefs";
+import { prefsColumns, pushBody, pushDevice, pushFailure, requireOwnedSubscription } from "@/lib/push-auth";
 import { isPushEndpoint, isPushKey } from "@/lib/push-validation";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Body: the browser's PushSubscription JSON, plus optional hints:
+ *   known  the client registered this very endpoint before. If we no longer hold
+ *          it, the feeder pruned it because the push service called it dead, so
+ *          saving it again would only fail again → 410, client gets a new one.
+ *   renew  sent by the service worker, which can't know whether alerts were
+ *          turned off → 410 unless this device still has a registration.
+ *   prefs  the client's copy of its last saved preferences, used only when we
+ *          hold none. Pruning a dead endpoint deletes its preferences with it.
+ */
 export async function POST(req: Request) {
   const deviceId = await pushDevice(req);
   if (typeof deviceId !== "string") return deviceId;
@@ -19,10 +30,12 @@ export async function POST(req: Request) {
 
   // Ownership comes from the verified session, never a client-supplied deviceKey.
   const { data: device, error: deviceError } = await supabase.from("member_devices")
-    .select("device_token").eq("id", deviceId).is("revoked_at", null).maybeSingle();
+    .select("token_hash, device_token").eq("id", deviceId).is("revoked_at", null).maybeSingle();
   if (deviceError) return pushFailure(deviceError);
   if (!device) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const deviceKey = createHash("sha256").update(device.device_token).digest("hex");
+  // The same value either way; the plaintext column is on its way out.
+  const deviceKey = device.token_hash ??
+    (device.device_token ? createHash("sha256").update(device.device_token).digest("hex") : null);
 
   const { data: existing, error: existingError } = await supabase.from("push_subscriptions")
     .select("device_id").eq("endpoint", endpoint).maybeSingle();
@@ -30,34 +43,42 @@ export async function POST(req: Request) {
   if (existing && existing.device_id !== deviceId) {
     return NextResponse.json({ error: "Subscription unavailable" }, { status: 409 });
   }
-  const { data: siblings, error: siblingsError } = await supabase.from("push_subscriptions")
-    .select("endpoint, alert_all, lgas, stations, prefs_set_at")
-    .eq("device_id", deviceId).order("prefs_set_at", { ascending: false, nullsFirst: false });
-  if (siblingsError) return pushFailure(siblingsError);
-  const chosen = siblings?.find((s) => s.prefs_set_at);
-  const inherited = !existing && chosen ? {
-    alert_all: chosen.alert_all, lgas: chosen.lgas, stations: chosen.stations, prefs_set_at: chosen.prefs_set_at,
-  } : {};
+  if (!existing && body.known === true) {
+    return NextResponse.json({ error: "Subscription expired. Please retry." }, { status: 410 });
+  }
+  if (body.renew === true) {
+    const { data: held, error: heldError } = await supabase.from("push_subscriptions")
+      .select("endpoint").eq("device_id", deviceId).limit(1);
+    if (heldError) return pushFailure(heldError);
+    if (!held?.length) return NextResponse.json({ error: "Alerts are off for this device" }, { status: 410 });
+  }
   const connection = { p256dh: keys.p256dh, auth: keys.auth, device_key: deviceKey };
   // A separate insert makes a simultaneous claim fail on the endpoint's unique
   // key. An upsert could overwrite another device after the ownership check.
   const { data: saved, error } = existing
     ? await supabase.from("push_subscriptions").update(connection)
       .eq("endpoint", endpoint).eq("device_id", deviceId).select("endpoint")
-    : await supabase.from("push_subscriptions").insert({ endpoint, device_id: deviceId, ...connection, ...inherited })
+    : await supabase.from("push_subscriptions").insert({ endpoint, device_id: deviceId, ...connection })
       .select("endpoint");
   if (error) {
     if (error.code === "23505") return NextResponse.json({ error: "Subscription changed. Please retry." }, { status: 409 });
     return pushFailure(error);
   }
   if (!saved?.length) return NextResponse.json({ error: "Unknown subscription" }, { status: 404 });
-  const superseded = (siblings ?? []).map((s) => s.endpoint).filter((e) => e !== endpoint);
-  if (superseded.length) {
-    const { error: pruneError } = await supabase.from("push_subscriptions").delete()
-      .eq("device_id", deviceId).in("endpoint", superseded);
-    if (pruneError) return pushFailure(pruneError);
+  // Carries preferences, digest, quiet hours and follows over from whatever
+  // endpoint this device used before, and retires it, in one transaction. If it
+  // fails the old row is still there and the client's retry finishes the job.
+  const { data: superseded, error: adoptError } = await supabase.rpc("adopt_push_endpoint", {
+    p_device_id: deviceId, p_endpoint: endpoint,
+  });
+  if (adoptError) return pushFailure(adoptError);
+  const restored = validPrefsBody(body.prefs);
+  if (restored) {
+    const { error: restoreError } = await supabase.from("push_subscriptions").update(prefsColumns(restored))
+      .eq("endpoint", endpoint).eq("device_id", deviceId).is("prefs_set_at", null);
+    if (restoreError) return pushFailure(restoreError);
   }
-  return NextResponse.json({ ok: true, superseded: superseded.length }, { status: 201 });
+  return NextResponse.json({ ok: true, superseded: superseded ?? 0 }, { status: 201 });
 }
 
 export async function DELETE(req: Request) {
@@ -68,8 +89,8 @@ export async function DELETE(req: Request) {
   if (!isPushEndpoint(body.endpoint)) return NextResponse.json({ error: "Invalid endpoint" }, { status: 422 });
   const denied = await requireOwnedSubscription(deviceId, body.endpoint);
   if (denied) return denied;
-  const { error } = await supabase.from("push_subscriptions").delete()
-    .eq("endpoint", body.endpoint).eq("device_id", deviceId);
+  // Every row this device holds: "off" must not leave an older endpoint ringing.
+  const { error } = await supabase.from("push_subscriptions").delete().eq("device_id", deviceId);
   if (error) return pushFailure(error);
   return NextResponse.json({ ok: true });
 }

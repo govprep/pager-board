@@ -1,0 +1,120 @@
+/* Alert controls and the alert settings dialog. Imported by EnableAlerts and
+   AlertPrefs. Selectors double up (.modal.alerts-dialog) where they have to beat
+   globals.css, because the order the two files load in isn't guaranteed. */
+
+/* ── topbar ──────────────────────────────────────────── */
+button.alerts-help-btn {
+  min-height: 32px;
+  color: var(--text-2);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.alerts-help-btn:hover { color: var(--text); }
+button.alerts-btn.alerts-broken {
+  border-color: var(--live-down);
+  color: var(--live-down);
+}
+
+/* ── dialog frame: header, scrolling body, fixed footer ─ */
+.modal.alerts-dialog {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.alerts-dialog > .modal-head { flex: none; border-bottom: 1px solid var(--border); }
+.alerts-dialog > .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.alerts-dialog .alerts-close { min-width: 44px; min-height: 44px; margin: -8px -12px -8px 0; }
+.alerts-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border-2);
+  background: var(--surface);
+}
+.alerts-footer-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+
+/* ── type and targets ────────────────────────────────── */
+.alerts-dialog p { line-height: 1.5; }
+.alerts-heading { font-size: 14px; font-weight: 600; }
+.alerts-muted { color: var(--text-2); font-size: 12px; }
+.alerts-dialog .prefs-sub,
+.alerts-dialog .prefs-chip,
+.alerts-dialog .prefs-count,
+.alerts-dialog .prefs-note { font-size: 12px; }
+.alerts-dialog .prefs-note,
+.alerts-dialog .prefs-count { color: var(--text-2); }
+.alerts-dialog .prefs-radio { min-height: 44px; }
+.alerts-dialog .prefs-radio input { width: 18px; height: 18px; }
+.alerts-dialog .prefs-section { margin-top: 0; }
+.alerts-dialog .prefs-chip,
+.alerts-dialog .prefs-input,
+.alerts-dialog .prefs-option,
+.alerts-dialog .prefs-cancel,
+.alerts-dialog .prefs-save,
+.alerts-dialog .chip,
+.alerts-action { min-height: 44px; }
+.alerts-dialog .prefs-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.alerts-action {
+  align-self: flex-start;
+  padding: 0 16px;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.alerts-action:disabled { opacity: 0.6; cursor: default; }
+.alerts-off { color: var(--tag-fire-text); }
+
+/* ── health ──────────────────────────────────────────── */
+.alerts-health { display: flex; flex-direction: column; gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
+.alerts-health dl { display: grid; gap: 8px; }
+.alerts-health dl > div { display: grid; grid-template-columns: 104px 1fr; gap: 10px; line-height: 1.5; }
+.alerts-health dt { color: var(--text-2); }
+.alerts-problem dd { color: var(--tag-rescue-text); }
+.alerts-result:empty { display: none; }
+.alerts-result.good { color: var(--tag-medical-text); }
+.alerts-result.bad { color: var(--tag-rescue-text); }
+.alerts-recent summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--text-2); }
+.alerts-recent summary::before { content: "▸"; width: 16px; }
+.alerts-recent[open] summary::before { content: "▾"; }
+.alerts-recent ul { list-style: none; }
+.alerts-recent li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--border); }
+.alerts-recent-title { overflow-wrap: anywhere; }
+
+/* ── quiet hours ─────────────────────────────────────── */
+.alerts-times { display: flex; gap: 12px; }
+.alerts-times label { flex: 1 1 0; min-width: 0; color: var(--text-2); }
+.alerts-times .prefs-input { margin-top: 4px; color-scheme: dark; }
+.alerts-warning {
+  padding: 10px 12px;
+  border: 1px solid var(--live-down);
+  border-radius: 6px;
+  color: var(--tag-rescue-text);
+}
+
+/* ── guidance ────────────────────────────────────────── */
+.alerts-help { font-size: 14px; }
+.alerts-help ol { display: grid; gap: 10px; padding-left: 22px; line-height: 1.5; }
+
+@media (max-width: 700px) {
+  button.alerts-help-btn { min-height: 44px; }
+  /* The dialog covers the notch and home indicator in the installed app. */
+  .modal-overlay.prefs-overlay {
+    padding:
+      max(12px, env(safe-area-inset-top, 0px))
+      12px
+      max(12px, env(safe-area-inset-bottom, 0px));
+  }
+  .modal.alerts-dialog { max-height: 100%; }
+}
