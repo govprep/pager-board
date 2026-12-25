@@ -44,13 +44,25 @@ loadEnvLocal();
 import { makeWriter } from "./poster";
 import { pollPagerMon } from "./sources/pagermon";
 import { pollRfsPager } from "./sources/rfspager";
-import { pollPublicPagerMons } from "./sources/public-pagermon";
+import { PUBLIC_INSTANCES, pollPublicPagerMons } from "./sources/public-pagermon";
 import { pollTelegram } from "./sources/telegram";
 import { createServerClient } from "../lib/supabase-server";
 import { startFireWeatherSnapshots } from "./fire-weather-snapshot";
+import { health, installShutdown } from "./health";
+import { CHECK_MS, makeOutageWatcher } from "./health-alerts";
 
 (async () => {
   const { post } = makeWriter();
+
+  // makeWriter has already refused to start without these.
+  const db = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  );
+  const stopHealth = health.start(db, [
+    "pagermon", "rfspager", "telegram", ...PUBLIC_INSTANCES.map((i) => i.label),
+  ]);
+  installShutdown(process, stopHealth);
 
   console.log("Pager feeder starting — writing direct to Supabase");
 
@@ -59,7 +71,8 @@ import { startFireWeatherSnapshots } from "./fire-weather-snapshot";
   pollPublicPagerMons(post);
   pollTelegram(post);
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (url && key) startFireWeatherSnapshots(createServerClient(url, key));
+  startFireWeatherSnapshots(db);
+
+  const outages = makeOutageWatcher({ db, rows: health.rows, now: Date.now });
+  setInterval(() => void outages.check(), CHECK_MS);
 })();
