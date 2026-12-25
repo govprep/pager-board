@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { PGlite } from "@electric-sql/pglite";
 import { SignJWT } from "jose";
-import { makeTestDb } from "../test/pglite";
-import { postgrest } from "../test/postgrest";
+import { makeTestDb } from "./pglite";
+import { postgrest } from "./postgrest";
 
 // The server half of board search and the one-job lookup, against real SQL.
 
@@ -32,7 +32,7 @@ test("board search and single-job lookup", async (t) => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = api.fetch as typeof fetch;
   t.after(async () => { globalThis.fetch = realFetch; await db.close(); });
-  const { listIncidents, searchIncidents, incidentRows } = await import("./store");
+  const { listIncidents, searchIncidents, incidentRows } = await import("../lib/store");
   const { GET } = await import("../app/api/incidents/route");
   const reset = async (rows: Seed[]) => {
     await db.exec("delete from incidents");

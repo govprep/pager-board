@@ -23,7 +23,7 @@ const accessTokenFrom = async (page: Page) => {
 };
 
 test.describe("contract: board search (board)", () => {
-  test.fixme("searching one unit keeps the job's other units on screen", async ({ page }) => {
+  test("searching one unit keeps the job's other units on screen", async ({ page }) => {
     await signIn(page);
     await expect(openJob(page, "26-900001")).toBeVisible();
     await page.getByRole("textbox", { name: /search/i }).fill("STGUNDA1");
@@ -33,7 +33,7 @@ test.describe("contract: board search (board)", () => {
     }
   });
 
-  test.fixme("a job only the server can find comes back whole too", async ({ page }) => {
+  test("a job only the server can find comes back whole too", async ({ page }) => {
     await buryJob("26-700001", ["CCOLD1", "CCOLD2"]);
     await signIn(page);
     await page.getByRole("textbox", { name: /search/i }).fill("CCOLD2");
@@ -42,7 +42,7 @@ test.describe("contract: board search (board)", () => {
     await expect(page.getByText("CCOLD2", { exact: true })).toBeVisible();
   });
 
-  test.fixme("a notification link opens a job that isn't on the loaded page", async ({ page }) => {
+  test("a notification link opens a job that isn't on the loaded page", async ({ page }) => {
     await buryJob("26-700001", ["CCOLD1", "CCOLD2"]);
     await signIn(page);
     await page.goto("/?incident=26-700001");
