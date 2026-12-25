@@ -31,7 +31,7 @@ async function fakeFeeds(page: Page) {
     } });
   });
 }
-const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Console screens" }).getByRole("button", { name });
+const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Console screens" }).getByRole("button", { name, exact: true });
 
 test("the board is still where you land, with a way to the console and back", async ({ page }) => {
   await fakeFeeds(page);
