@@ -63,6 +63,17 @@ test("listing pages in keyset order, and search text cannot reshape the filter",
   assert.deepEqual((await searchIncidents("100_", 10)).incidents, []);
 });
 
+test("a filter on a key inside a JSON column works, as /api/push/status needs", async () => {
+  const { supabase } = await import("@/lib/supabase");
+  const [{ id }] = await sql("select id from public.member_devices limit 1");
+  for (const [key, payload] of [["seeded", {}], ["real", { title: "Grass fire" }]] as const) {
+    await sql("insert into public.push_deliveries (device_id, group_key, kind, dedupe_key, payload, expires_at) values ($1, 'g', 'new', $2, $3, now())", [id, key, payload]);
+  }
+  const { data, error } = await supabase.from("push_deliveries").select("dedupe_key").eq("device_id", id).not("payload->>title", "is", null);
+  assert.equal(error, null);
+  assert.deepEqual(data, [{ dedupe_key: "real" }]);
+});
+
 test("writes, upserts, embeds, counts and functions behave as PostgREST does", async () => {
   const { supabase } = await import("@/lib/supabase");
   const upsert = await supabase.from("incidents").upsert([{ id: "26-3-A", incident_no: "26-3", type: "OLD" }], { onConflict: "id" }).select();
