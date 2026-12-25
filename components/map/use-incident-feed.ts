@@ -7,6 +7,7 @@ import { toIncident } from "@/lib/incident-row";
 import { isBlockedIncident } from "@/lib/blocked-incidents";
 import { mergeById } from "@/lib/entries";
 import { demoIncidents } from "@/lib/map-demo";
+import { dropOldRows } from "@/lib/map-jobs";
 import type { LiveState } from "@/components/LiveDot";
 import { DEFAULT_WINDOW } from "./use-map-settings";
 
@@ -91,7 +92,7 @@ export function useIncidentFeed(
     setLoading(false);
     // Folded into what's held rather than replacing it: a Realtime row that
     // landed while this was in flight is newer than anything the fetch saw.
-    setIncidents((prev) => mergeById(prev, all));
+    setIncidents((prev) => dropOldRows(mergeById(prev, all), Date.now()));
   }, [fetchPage]);
 
   useEffect(() => { void load(hours); }, [hours, load]);

@@ -19,6 +19,16 @@ export function unitFlashKey(jobKey: string, unit: string): string {
   return `${jobKey} ${unit}`;
 }
 
+// Rows older than this are let go of. Twice the widest window, so a job that
+// began before the window opened still has the row that says when it began.
+const HOLD_MS = 48 * 3_600_000;
+
+/** Drop rows no window can show, so a map left open for weeks doesn't keep them all. */
+export function dropOldRows(incidents: Incident[], now: number): Incident[] {
+  const cutoff = now - HOLD_MS;
+  return incidents.filter((i) => new Date(i.receivedAt).getTime() >= cutoff);
+}
+
 // Jobs that *started* inside the window. Merged first and filtered after, so a
 // job keeps the fullest copy of its address and its real start time rather
 // than whichever of its rows happened to fall inside the cutoff.

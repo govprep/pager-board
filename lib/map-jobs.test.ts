@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Incident } from "./types";
 import {
   arrivedJobs,
+  dropOldRows,
   entriesInWindow,
   joinedForJob,
   joinedUnitKeys,
@@ -37,6 +38,11 @@ test("a job is in the window by when it started, not by its latest row", () => {
   const rows = [row("26-100001", "AAA1", 30), row("26-100001", "BBB1", 90), row("26-100002", "CCC1", 40)];
   assert.deepEqual(entriesInWindow(rows, 1, NOW).map((e) => e.key), ["26-100002"]);
   assert.deepEqual(entriesInWindow(rows, 4, NOW).map((e) => e.key), ["26-100002", "26-100001"]);
+});
+
+test("rows no window can show are dropped", () => {
+  const rows = [row("26-1", "AAA1", 0), row("26-2", "BBB1", 30 * 60), row("26-3", "CCC1", 49 * 60)];
+  assert.deepEqual(dropOldRows(rows, NOW).map((i) => i.incidentNo), ["26-1", "26-2"]);
 });
 
 test("jobs are placed exactly, by lookup, or not at all", () => {
