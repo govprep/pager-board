@@ -243,8 +243,8 @@ export default function AccessGate({
     );
   }
   if (phase === "authed") {
-    if (view === "raw") return <RawFeed getToken={() => accessRef.current} />;
-    if (view === "map") return <LiveMap getToken={() => accessRef.current} demo={demo} />;
+    if (view === "raw") return <RawFeed />;
+    if (view === "map") return <LiveMap demo={demo} />;
     if (view === "admin") return isAdmin ? <AdminPanel /> : <NotAdmin />;
     return (
       <>

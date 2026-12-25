@@ -1,16 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CurrentFireWeatherStation } from "@/lib/fire-weather-observations";
 import type { FireWeatherCoverage } from "@/lib/fire-weather-coverage";
 import { demoFireWeather } from "@/lib/map-demo";
+import { authenticatedFetch } from "@/lib/session-client";
 
 // BOM's station product is a 10-minute observation. Polling faster creates more
 // requests without creating newer weather.
 const WEATHER_REFRESH_MS = 10 * 60_000;
 
 // The station observations, their coverage surface, and which one is open.
-export function useFireWeather(tokenRef: RefObject<() => string | null>, demo: boolean) {
+export function useFireWeather(demo: boolean) {
   const [weatherStations, setWeatherStations] = useState<CurrentFireWeatherStation[]>([]);
   const [weatherCoverage, setWeatherCoverage] = useState<FireWeatherCoverage>({
     type: "FeatureCollection",
@@ -33,11 +34,7 @@ export function useFireWeather(tokenRef: RefObject<() => string | null>, demo: b
 
   const loadWeather = useCallback(async () => {
     try {
-      const auth = tokenRef.current();
-      const res = await fetch("/api/fire-weather", {
-        cache: "no-store",
-        headers: auth ? { Authorization: `Bearer ${auth}` } : {},
-      });
+      const res = await authenticatedFetch("/api/fire-weather");
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       if (!Array.isArray(data.stations)) throw new Error("invalid station response");
@@ -53,7 +50,7 @@ export function useFireWeather(tokenRef: RefObject<() => string | null>, demo: b
     } catch {
       setWeatherError("Fire weather observations are temporarily unavailable.");
     }
-  }, [demo, tokenRef]);
+  }, [demo]);
 
   useEffect(() => {
     void loadWeather();

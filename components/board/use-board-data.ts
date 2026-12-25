@@ -6,9 +6,10 @@ import { getBrowserClient } from "@/lib/supabase-browser";
 import { toIncident } from "@/lib/incident-row";
 import { isBlockedIncident } from "@/lib/blocked-incidents";
 import { mergeById } from "@/lib/entries";
+import { onAccessToken } from "@/lib/session-client";
 import type { LiveState } from "@/components/LiveDot";
 import { PAGE_SIZE, fetchPage, type GetToken } from "./api";
-import { LiveLog, admitLiveRow, applyEvents, patchKnown, type LiveEvent } from "./live-rows";
+import { LiveLog, foldLive, foldPage, patchKnown, type LiveEvent } from "./live-rows";
 
 // How long to wait before re-reading the board after a change that can't be
 // applied from its own payload. Long enough that a wipe — one event per deleted
@@ -31,6 +32,11 @@ export function useBoardData(getToken: GetToken) {
   const [feedError, setFeedError] = useState("");
   const [pageError, setPageError] = useState(false);
   const refreshSequence = useRef(0);
+  const refreshFailed = useRef(false);
+  // The newest row of the last page folded in, or null before the first. See foldPage.
+  const topRef = useRef<Incident | null>(null);
+  // Counts the times paging started again from the newest page.
+  const paging = useRef(0);
   // Whether the Realtime socket is joined. When it isn't, the board is running on
   // the 30s heartbeat below, and the topbar says so rather than leaving a stalled
   // board looking like a quiet one.
@@ -59,7 +65,7 @@ export function useBoardData(getToken: GetToken) {
   const [gaps, setGaps] = useState(0);
 
   useEffect(() => { incidentsRef.current = incidents; }, [incidents]);
-  useEffect(() => { hasMoreRef.current = hasMore; }, [hasMore]);
+  const moreRemain = (more: boolean) => { hasMoreRef.current = more; setHasMore(more); };
 
   const subscribe = useCallback((listener: (event: LiveEvent) => void) => {
     listeners.current.add(listener);
@@ -72,27 +78,31 @@ export function useBoardData(getToken: GetToken) {
   }, []);
 
   // Pull the newest page. Used for the first load and every Realtime/poll
-  // refresh. A short page means it's the whole table, so treat it as
-  // authoritative (reflects deletes/wipes); a full page means more rows exist
-  // below, so fold it into the older pages we've already loaded.
+  // refresh. A short page means it's the whole table; a full page means more rows
+  // exist below, so it is folded into the older pages we've already loaded.
   async function refresh() {
     const sequence = ++refreshSequence.current;
     const revision = liveLog.revision;
     const page = await fetchPage(getToken);
     if (sequence !== refreshSequence.current) return;
     setLoading(false);
+    refreshFailed.current = !page;
     if (!page) { setFeedError("Couldn't refresh incidents. Check your connection and try again."); return; }
     setFeedError("");
-    // An older HTTP snapshot must not overwrite a newer live update.
-    if (revision !== liveLog.revision) { scheduleRefresh(); return; }
     setRefreshes((n) => n + 1);
-    if (page.length < PAGE_SIZE) {
-      setIncidents(page);
-      setHasMore(false);
-    } else {
-      setIncidents((prev) => mergeById(prev, page));
-      if (incidentsRef.current.length === 0) setHasMore(true);
+    const whole = page.length < PAGE_SIZE;
+    const top = topRef.current;
+    const { reset } = foldPage([], page, { whole, top });
+    const more = reset ? !whole : hasMoreRef.current;
+    topRef.current = page[0] ?? null;
+    if (reset) {
+      paging.current += 1;
+      setPageError(false);
     }
+    moreRemain(more);
+    // Anything that arrived live since asking is newer than the answer.
+    const missed = liveLog.since(revision);
+    setIncidents((prev) => foldLive(foldPage(prev, page, { whole, top }).rows, missed, more));
   }
 
   // Fold one change straight into the board. A Realtime payload carries the whole
@@ -101,9 +111,8 @@ export function useBoardData(getToken: GetToken) {
   // events inside a couple of seconds.
   function applyLive(event: LiveEvent) {
     liveLog.record(event);
-    setIncidents((prev) => event.kind === "upsert"
-      ? admitLiveRow(prev, event.row, hasMoreRef.current)
-      : applyEvents(prev, [event], () => false));
+    const more = hasMoreRef.current;
+    setIncidents((prev) => foldLive(prev, [event], more));
     for (const listener of listeners.current) listener(event);
   }
 
@@ -121,14 +130,15 @@ export function useBoardData(getToken: GetToken) {
   // Append the next older page. Fired by the scroll sentinel in BoardTable.tsx.
   async function loadMore() {
     if (loadingRef.current || !hasMore) return;
-    const sequence = refreshSequence.current;
+    const started = paging.current;
     const revision = liveLog.revision;
     const oldest = incidentsRef.current[incidentsRef.current.length - 1];
     if (!oldest) return;
     loadingRef.current = true;
     setLoadingMore(true);
     const page = await fetchPage(getToken, oldest);
-    if (sequence !== refreshSequence.current || revision !== liveLog.revision) {
+    // The list it was to go under has been replaced.
+    if (started !== paging.current) {
       loadingRef.current = false;
       setLoadingMore(false);
       return;
@@ -139,8 +149,10 @@ export function useBoardData(getToken: GetToken) {
       // told to the flash diff here rather than guessed at there, since a page
       // this far back can still change what a loaded job says (see the effect).
       pagedInRef.current = true;
-      setIncidents((prev) => mergeById(page, prev));
-      if (page.length < PAGE_SIZE) setHasMore(false);
+      const more = page.length === PAGE_SIZE;
+      const missed = liveLog.since(revision);
+      moreRemain(more);
+      setIncidents((prev) => foldLive(mergeById(page, prev), missed, more));
     }
     loadingRef.current = false;
     setLoadingMore(false);
@@ -207,8 +219,11 @@ export function useBoardData(getToken: GetToken) {
     document.addEventListener("visibilitychange", onReturn);
     window.addEventListener("focus", onVisible);
     window.addEventListener("pageshow", onVisible);
+    // A read that gave up waiting for a session needn't wait for the heartbeat too.
+    const offToken = onAccessToken(() => { if (refreshFailed.current) void refresh(); });
 
     return () => {
+      offToken();
       refreshSequence.current += 1;
       getBrowserClient().removeChannel(channel);
       clearInterval(t);

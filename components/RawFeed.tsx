@@ -11,6 +11,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { PagerMessage, RawStatus } from "@/lib/types";
+import { authenticatedFetch } from "@/lib/session-client";
 import { getBrowserClient } from "@/lib/supabase-browser";
 import { fmtTime as fmt, dateKey, relativeAge } from "@/lib/time";
 
@@ -43,7 +44,7 @@ function mergeByHash(...lists: PagerMessage[][]): PagerMessage[] {
   );
 }
 
-export default function RawFeed({ getToken }: { getToken: () => string | null }) {
+export default function RawFeed() {
   const [messages, setMessages] = useState<PagerMessage[]>([]);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");   // debounced copy of `search`
@@ -55,8 +56,6 @@ export default function RawFeed({ getToken }: { getToken: () => string | null })
   const [pageError, setPageError] = useState(false);
   const generation = useRef(0);
   const refreshSequence = useRef(0);
-  const tokenRef = useRef(getToken);
-  tokenRef.current = getToken;
   // Drives the relative-age gutter. Starts null so the server and the first
   // client render agree; ticks slowly because the column is coarse (m/h/d).
   const [now, setNow] = useState<number | null>(null);
@@ -92,7 +91,6 @@ export default function RawFeed({ getToken }: { getToken: () => string | null })
   const fetchPage = useCallback(
     async (before?: PagerMessage): Promise<PagerMessage[] | null> => {
       try {
-        const token = tokenRef.current();
         const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
         if (before) {
           params.set("before", before.receivedAt);
@@ -101,10 +99,7 @@ export default function RawFeed({ getToken }: { getToken: () => string | null })
         if (query) params.set("q", query);
         if (status) params.set("status", status);
 
-        const res = await fetch(`/api/raw?${params}`, {
-          cache: "no-store",
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
+        const res = await authenticatedFetch(`/api/raw?${params}`);
         if (!res.ok) return null;
         const data = await res.json();
         return Array.isArray(data.messages) ? data.messages : null;

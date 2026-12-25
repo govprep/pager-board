@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Entry } from "@/lib/entries";
 import { dedupeMessages } from "@/lib/incident-messages";
+import { authenticatedFetch } from "@/lib/session-client";
 import type { GetToken } from "./api";
 import type { MessagesState } from "./IncidentMessages";
 
 /** The pager lines behind an open card. */
-export function useIncidentMessages({ inc: { incidentNo }, units }: Entry, getToken: GetToken) {
+export function useIncidentMessages({ inc: { incidentNo }, units }: Entry, _getToken: GetToken) {
   const [messages, setMessages] = useState<MessagesState>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
   const shownFor = useRef("");
@@ -28,12 +29,8 @@ export function useIncidentMessages({ inc: { incidentNo }, units }: Entry, getTo
     if (!rereading) setMessages({ phase: "loading" });
     (async () => {
       try {
-        const token = getToken();
         const params = new URLSearchParams({ incidentNo, limit: "200" });
-        const res = await fetch(`/api/raw?${params}`, {
-          cache: "no-store",
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
+        const res = await authenticatedFetch(`/api/raw?${params}`);
         if (!res.ok) throw new Error(String(res.status));
         const data = await res.json();
         if (!active) return;
@@ -47,9 +44,6 @@ export function useIncidentMessages({ inc: { incidentNo }, units }: Entry, getTo
       }
     })();
     return () => { active = false; };
-  // getToken is a fresh closure on every parent render; re-running on it would
-  // refetch for nothing.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incidentNo, pages, attempt]);
 
   return { messages, retryMessages: () => setAttempt((n) => n + 1) };
