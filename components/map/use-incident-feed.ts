@@ -117,7 +117,11 @@ export function useIncidentFeed(
               setIncidents((prev) => mergeById(prev, [incident]));
             }
           } else {
-            // A DELETE payload carries only the key, so a wipe is re-read.
+            // A DELETE payload carries only the key. That's enough to drop the
+            // row, and dropping it has to happen here: the read below is folded
+            // into what's held, so on its own it could never take one away.
+            const gone = payload.eventType === "DELETE" ? payload.old.id : null;
+            if (typeof gone === "string") setIncidents((prev) => prev.filter((i) => i.id !== gone));
             void load(hoursRef.current);
           }
         },
